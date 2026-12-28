@@ -361,7 +361,7 @@ jobs:
       # nobody opens is the failure this is here to prevent. A run a later push
       # cancelled says nothing about main, so the script leaves the issue alone.
       - name: Track failures in an issue
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && github.event.repository.has_issues == true
         env:
           GH_TOKEN: ${{ github.token }}
           # A build a newer push cancelled leaves the machines skipped: that says nothing about main either.
