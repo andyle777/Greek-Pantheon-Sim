@@ -52,7 +52,7 @@ VTEST(all_builtin_profiles_parse) {
                           p.id == "nvidia/h100-pcie" || p.id == "nvidia/t4" ||
                           p.id == "nvidia/a10g" || p.id == "nvidia/l4" ||
                           p.id == "nvidia/l40s" || p.id == "nvidia/rtx-pro-6000-server" || p.id == "nvidia/rtx-pro-4500" || p.id == "nvidia/b200" ||
-                          p.id == "amd/mi325x" || p.id == "amd/rx6800" || p.id == "amd/rx6700xt");
+                          p.id == "amd/mi325x" || p.id == "amd/mi350x" || p.id == "amd/rx6800" || p.id == "amd/rx6700xt");
     // AMD parts have no compute capability, and the profile that carried a
     // plausible "9.4" was inventing one. Each vendor is asked for the thing it
     // actually has.
@@ -63,6 +63,19 @@ VTEST(all_builtin_profiles_parse) {
       VCHECK(p.cc_major > 0);
     }
   }
+}
+
+// The MI350X's values are a card's (amd/registers/measurements/mi350x/characterize-hip.txt).
+VTEST(mi350x_holds_what_the_card_reported) {
+  const DeviceProfile p = vgpu::load_gpu("amd/mi350x");
+  VCHECK_EQ(p.vram_bytes, uint64_t{309220868096});
+  VCHECK_EQ(p.limits.registers_per_block, 131072u);
+  VCHECK_EQ(p.limits.registers_per_sm, 131072u);
+  VCHECK_EQ(p.limits.multiprocessors, 256u);
+  VCHECK_EQ(p.telemetry.sm_clock_max_mhz, 2200u);
+  VCHECK_EQ(p.telemetry.mem_clock_max_mhz, 2000u);
+  VCHECK(p.provenance_of("vram_bytes") == vgpu::Provenance::Measured);
+  VCHECK(p.provenance_of("limits.max_blocks_per_sm") == vgpu::Provenance::Inferred);
 }
 
 // Every AMD profile carries the limits HIP reports and works occupancy out
@@ -735,7 +748,7 @@ VTEST(every_builtin_profile_tags_its_numerics) {
     VCHECK(p.limits.max_grid_dim[1] == q.limits.max_grid_dim[1] && p.limits.max_grid_dim[2] == q.limits.max_grid_dim[2]);
   }
   // No other AMD profile claims anything per key.
-  for (const char* id : {"amd/mi250x", "amd/mi300x", "amd/mi325x", "amd/mi350x", "amd/mi455x", "amd/rx7900xtx", "amd/rx9070xt"})
+  for (const char* id : {"amd/mi250x", "amd/mi300x", "amd/mi325x", "amd/mi455x", "amd/rx7900xtx", "amd/rx9070xt"})
     VCHECK(vgpu::load_gpu(id).provenance.empty());
 }
 

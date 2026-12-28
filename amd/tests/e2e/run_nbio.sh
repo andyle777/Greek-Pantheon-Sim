@@ -23,7 +23,7 @@ field() { VGPU_GPU=$1 "$vgpu" regs read --space mmio "$2" 2>&1 | awk -v f="$3" '
 expect "MI300X's strap: its device ID, the function enabled" "0x100074a1" "$(reg amd/mi300x nbio_strap0)"
 expect "and decoded by field" "29857 1" \
   "$(field amd/mi300x nbio_strap0 strap_device_id) $(field amd/mi300x nbio_strap0 strap_func_en)"
-expect "CONFIG_MEMSIZE is the VRAM in MiB: 192 GiB, 288 GiB" "196608 294912" \
+expect "CONFIG_MEMSIZE is the VRAM in MiB: 192 GiB, and the MI350X card's 294896 MiB" "196608 294896" \
   "$(( $(reg amd/mi300x nbio_config_memsize) )) $(( $(reg amd/mi350x nbio_config_memsize) ))"
 expect "VGPU_VRAM_MB is what the register says too" "0x00004000" \
   "$(VGPU_VRAM_MB=16384 VGPU_GPU=amd/mi300x "$vgpu" regs read --space mmio nbio_config_memsize | head -1 | awk '{print $4}')"

@@ -1,0 +1,257 @@
+lspci: Unable to load libkmod resources: error -2
+08:00.0 PCI bridge: Advanced Micro Devices, Inc. [AMD/ATI] Device 1501 (rev 01) (prog-if 00 [Normal decode])
+	Subsystem: Advanced Micro Devices, Inc. [AMD/ATI] Device 1501
+	Control: I/O+ Mem+ BusMaster+ SpecCycle- MemWINV- VGASnoop- ParErr- Stepping- SERR- FastB2B- DisINTx-
+	Status: Cap+ 66MHz- UDF- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- >SERR- <PERR- INTx-
+	Latency: 0, Cache Line Size: 64 bytes
+	NUMA node: 0
+	IOMMU group: 25
+	Bus: primary=08, secondary=09, subordinate=09, sec-latency=0
+	I/O behind bridge: 0000f000-00000fff [disabled] [32-bit]
+	Memory behind bridge: ec000000-ec4fffff [size=5M] [32-bit]
+	Prefetchable memory behind bridge: a8000000000-b40003fffff [size=786436M] [32-bit]
+	Secondary status: 66MHz- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- <SERR- <PERR-
+	BridgeCtl: Parity- SERR+ NoISA- VGA- VGA16- MAbort- >Reset- FastB2B-
+		PriDiscTmr- SecDiscTmr- DiscTmrStat- DiscTmrSERREn-
+	Capabilities: <access denied>
+	Kernel driver in use: pcieport
+
+09:00.0 Processing accelerators: Advanced Micro Devices, Inc. [AMD/ATI] Device 75a0
+	Subsystem: Advanced Micro Devices, Inc. [AMD/ATI] Device 75a0
+	Control: I/O- Mem+ BusMaster+ SpecCycle- MemWINV- VGASnoop- ParErr- Stepping- SERR- FastB2B- DisINTx+
+	Status: Cap+ 66MHz- UDF- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- >SERR- <PERR- INTx-
+	Latency: 0
+	Interrupt: pin A routed to IRQ 61
+	NUMA node: 0
+	IOMMU group: 25
+	Region 0: Memory at a8000000000 (64-bit, prefetchable) [size=512G]
+	Region 2: Memory at b4000200000 (64-bit, prefetchable) [size=2M]
+	Region 5: Memory at ec200000 (32-bit, non-prefetchable) [size=2M]
+	Expansion ROM at ec400000 [disabled] [size=128K]
+	Capabilities: <access denied>
+	Kernel driver in use: amdgpu
+
+18:00.0 PCI bridge: Advanced Micro Devices, Inc. [AMD/ATI] Device 1501 (rev 01) (prog-if 00 [Normal decode])
+	Subsystem: Advanced Micro Devices, Inc. [AMD/ATI] Device 1501
+	Control: I/O+ Mem+ BusMaster+ SpecCycle- MemWINV- VGASnoop- ParErr- Stepping- SERR- FastB2B- DisINTx-
+	Status: Cap+ 66MHz- UDF- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- >SERR- <PERR- INTx-
+	Latency: 0, Cache Line Size: 64 bytes
+	NUMA node: 0
+	IOMMU group: 47
+	Bus: primary=18, secondary=19, subordinate=19, sec-latency=0
+	I/O behind bridge: 0000f000-00000fff [disabled] [32-bit]
+	Memory behind bridge: d8000000-d84fffff [size=5M] [32-bit]
+	Prefetchable memory behind bridge: c8000000000-d40003fffff [size=786436M] [32-bit]
+	Secondary status: 66MHz- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- <SERR- <PERR-
+	BridgeCtl: Parity- SERR+ NoISA- VGA- VGA16- MAbort- >Reset- FastB2B-
+		PriDiscTmr- SecDiscTmr- DiscTmrStat- DiscTmrSERREn-
+	Capabilities: <access denied>
+	Kernel driver in use: pcieport
+
+19:00.0 Processing accelerators: Advanced Micro Devices, Inc. [AMD/ATI] Device 75a0
+	Subsystem: Advanced Micro Devices, Inc. [AMD/ATI] Device 75a0
+	Control: I/O- Mem+ BusMaster+ SpecCycle- MemWINV- VGASnoop- ParErr- Stepping- SERR- FastB2B- DisINTx+
+	Status: Cap+ 66MHz- UDF- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- >SERR- <PERR- INTx-
+	Latency: 0
+	Interrupt: pin A routed to IRQ 79
+	NUMA node: 0
+	IOMMU group: 47
+	Region 0: Memory at c8000000000 (64-bit, prefetchable) [size=512G]
+	Region 2: Memory at d4000200000 (64-bit, prefetchable) [size=2M]
+	Region 5: Memory at d8200000 (32-bit, non-prefetchable) [size=2M]
+	Expansion ROM at d8400000 [disabled] [size=128K]
+	Capabilities: <access denied>
+	Kernel driver in use: amdgpu
+
+68:00.0 PCI bridge: Advanced Micro Devices, Inc. [AMD/ATI] Device 1501 (rev 01) (prog-if 00 [Normal decode])
+	Subsystem: Advanced Micro Devices, Inc. [AMD/ATI] Device 1501
+	Control: I/O+ Mem+ BusMaster+ SpecCycle- MemWINV- VGASnoop- ParErr- Stepping- SERR- FastB2B- DisINTx-
+	Status: Cap+ 66MHz- UDF- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- >SERR- <PERR- INTx-
+	Latency: 0, Cache Line Size: 64 bytes
+	NUMA node: 0
+	IOMMU group: 21
+	Bus: primary=68, secondary=69, subordinate=69, sec-latency=0
+	I/O behind bridge: 0000f000-00000fff [disabled] [32-bit]
+	Memory behind bridge: e4000000-e44fffff [size=5M] [32-bit]
+	Prefetchable memory behind bridge: 50000000000-5c0003fffff [size=786436M] [32-bit]
+	Secondary status: 66MHz- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- <SERR- <PERR-
+	BridgeCtl: Parity- SERR+ NoISA- VGA- VGA16- MAbort- >Reset- FastB2B-
+		PriDiscTmr- SecDiscTmr- DiscTmrStat- DiscTmrSERREn-
+	Capabilities: <access denied>
+	Kernel driver in use: pcieport
+
+69:00.0 Processing accelerators: Advanced Micro Devices, Inc. [AMD/ATI] Device 75a0
+	Subsystem: Advanced Micro Devices, Inc. [AMD/ATI] Device 75a0
+	Control: I/O- Mem+ BusMaster+ SpecCycle- MemWINV- VGASnoop- ParErr- Stepping- SERR- FastB2B- DisINTx+
+	Status: Cap+ 66MHz- UDF- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- >SERR- <PERR- INTx-
+	Latency: 0
+	Interrupt: pin A routed to IRQ 70
+	NUMA node: 0
+	IOMMU group: 21
+	Region 0: Memory at 50000000000 (64-bit, prefetchable) [size=512G]
+	Region 2: Memory at 5c000200000 (64-bit, prefetchable) [size=2M]
+	Region 5: Memory at e4200000 (32-bit, non-prefetchable) [size=2M]
+	Expansion ROM at e4400000 [disabled] [size=128K]
+	Capabilities: <access denied>
+	Kernel driver in use: amdgpu
+
+78:00.0 PCI bridge: Advanced Micro Devices, Inc. [AMD/ATI] Device 1501 (rev 01) (prog-if 00 [Normal decode])
+	Subsystem: Advanced Micro Devices, Inc. [AMD/ATI] Device 1501
+	Control: I/O+ Mem+ BusMaster+ SpecCycle- MemWINV- VGASnoop- ParErr- Stepping- SERR- FastB2B- DisINTx-
+	Status: Cap+ 66MHz- UDF- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- >SERR- <PERR- INTx-
+	Latency: 0, Cache Line Size: 64 bytes
+	NUMA node: 0
+	IOMMU group: 2
+	Bus: primary=78, secondary=79, subordinate=79, sec-latency=0
+	I/O behind bridge: 0000f000-00000fff [disabled] [32-bit]
+	Memory behind bridge: e8000000-e84fffff [size=5M] [32-bit]
+	Prefetchable memory behind bridge: 30000000000-3c0003fffff [size=786436M] [32-bit]
+	Secondary status: 66MHz- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- <SERR- <PERR-
+	BridgeCtl: Parity- SERR+ NoISA- VGA- VGA16- MAbort- >Reset- FastB2B-
+		PriDiscTmr- SecDiscTmr- DiscTmrStat- DiscTmrSERREn-
+	Capabilities: <access denied>
+	Kernel driver in use: pcieport
+
+79:00.0 Processing accelerators: Advanced Micro Devices, Inc. [AMD/ATI] Device 75a0
+	Subsystem: Advanced Micro Devices, Inc. [AMD/ATI] Device 75a0
+	Control: I/O- Mem+ BusMaster+ SpecCycle- MemWINV- VGASnoop- ParErr- Stepping- SERR- FastB2B- DisINTx+
+	Status: Cap+ 66MHz- UDF- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- >SERR- <PERR- INTx-
+	Latency: 0
+	Interrupt: pin A routed to IRQ 25
+	NUMA node: 0
+	IOMMU group: 2
+	Region 0: Memory at 30000000000 (64-bit, prefetchable) [size=512G]
+	Region 2: Memory at 3c000200000 (64-bit, prefetchable) [size=2M]
+	Region 5: Memory at e8200000 (32-bit, non-prefetchable) [size=2M]
+	Expansion ROM at e8400000 [disabled] [size=128K]
+	Capabilities: <access denied>
+	Kernel driver in use: amdgpu
+
+88:00.0 PCI bridge: Advanced Micro Devices, Inc. [AMD/ATI] Device 1501 (rev 01) (prog-if 00 [Normal decode])
+	Subsystem: Advanced Micro Devices, Inc. [AMD/ATI] Device 1501
+	Control: I/O+ Mem+ BusMaster+ SpecCycle- MemWINV- VGASnoop- ParErr- Stepping- SERR- FastB2B- DisINTx-
+	Status: Cap+ 66MHz- UDF- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- >SERR- <PERR- INTx-
+	Latency: 0, Cache Line Size: 64 bytes
+	NUMA node: 1
+	IOMMU group: 74
+	Bus: primary=88, secondary=89, subordinate=89, sec-latency=0
+	I/O behind bridge: 0000f000-00000fff [disabled] [32-bit]
+	Memory behind bridge: bc000000-bc4fffff [size=5M] [32-bit]
+	Prefetchable memory behind bridge: 198000000000-1a40003fffff [size=786436M] [32-bit]
+	Secondary status: 66MHz- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- <SERR- <PERR-
+	BridgeCtl: Parity- SERR+ NoISA- VGA- VGA16- MAbort- >Reset- FastB2B-
+		PriDiscTmr- SecDiscTmr- DiscTmrStat- DiscTmrSERREn-
+	Capabilities: <access denied>
+	Kernel driver in use: pcieport
+
+89:00.0 Processing accelerators: Advanced Micro Devices, Inc. [AMD/ATI] Device 75a0
+	Subsystem: Advanced Micro Devices, Inc. [AMD/ATI] Device 75a0
+	Control: I/O- Mem+ BusMaster+ SpecCycle- MemWINV- VGASnoop- ParErr- Stepping- SERR- FastB2B- DisINTx+
+	Status: Cap+ 66MHz- UDF- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- >SERR- <PERR- INTx-
+	Latency: 0
+	Interrupt: pin A routed to IRQ 96
+	NUMA node: 1
+	IOMMU group: 74
+	Region 0: Memory at 198000000000 (64-bit, prefetchable) [size=512G]
+	Region 2: Memory at 1a4000200000 (64-bit, prefetchable) [size=2M]
+	Region 5: Memory at bc200000 (32-bit, non-prefetchable) [size=2M]
+	Expansion ROM at bc400000 [disabled] [size=128K]
+	Capabilities: <access denied>
+	Kernel driver in use: amdgpu
+
+98:00.0 PCI bridge: Advanced Micro Devices, Inc. [AMD/ATI] Device 1501 (rev 01) (prog-if 00 [Normal decode])
+	Subsystem: Advanced Micro Devices, Inc. [AMD/ATI] Device 1501
+	Control: I/O+ Mem+ BusMaster+ SpecCycle- MemWINV- VGASnoop- ParErr- Stepping- SERR- FastB2B- DisINTx-
+	Status: Cap+ 66MHz- UDF- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- >SERR- <PERR- INTx-
+	Latency: 0, Cache Line Size: 64 bytes
+	NUMA node: 1
+	IOMMU group: 93
+	Bus: primary=98, secondary=99, subordinate=99, sec-latency=0
+	I/O behind bridge: 0000f000-00000fff [disabled] [32-bit]
+	Memory behind bridge: b8000000-b84fffff [size=5M] [32-bit]
+	Prefetchable memory behind bridge: 1b8000000000-1c40003fffff [size=786436M] [32-bit]
+	Secondary status: 66MHz- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- <SERR- <PERR-
+	BridgeCtl: Parity- SERR+ NoISA- VGA- VGA16- MAbort- >Reset- FastB2B-
+		PriDiscTmr- SecDiscTmr- DiscTmrStat- DiscTmrSERREn-
+	Capabilities: <access denied>
+	Kernel driver in use: pcieport
+
+99:00.0 Processing accelerators: Advanced Micro Devices, Inc. [AMD/ATI] Device 75a0
+	Subsystem: Advanced Micro Devices, Inc. [AMD/ATI] Device 75a0
+	Control: I/O- Mem+ BusMaster+ SpecCycle- MemWINV- VGASnoop- ParErr- Stepping- SERR- FastB2B- DisINTx+
+	Status: Cap+ 66MHz- UDF- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- >SERR- <PERR- INTx-
+	Latency: 0
+	Interrupt: pin A routed to IRQ 115
+	NUMA node: 1
+	IOMMU group: 93
+	Region 0: Memory at 1b8000000000 (64-bit, prefetchable) [size=512G]
+	Region 2: Memory at 1c4000200000 (64-bit, prefetchable) [size=2M]
+	Region 5: Memory at b8200000 (32-bit, non-prefetchable) [size=2M]
+	Expansion ROM at b8400000 [disabled] [size=128K]
+	Capabilities: <access denied>
+	Kernel driver in use: amdgpu
+
+e8:00.0 PCI bridge: Advanced Micro Devices, Inc. [AMD/ATI] Device 1501 (rev 01) (prog-if 00 [Normal decode])
+	Subsystem: Advanced Micro Devices, Inc. [AMD/ATI] Device 1501
+	Control: I/O+ Mem+ BusMaster+ SpecCycle- MemWINV- VGASnoop- ParErr- Stepping- SERR- FastB2B- DisINTx-
+	Status: Cap+ 66MHz- UDF- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- >SERR- <PERR- INTx-
+	Latency: 0, Cache Line Size: 64 bytes
+	NUMA node: 1
+	IOMMU group: 70
+	Bus: primary=e8, secondary=e9, subordinate=e9, sec-latency=0
+	I/O behind bridge: 0000f000-00000fff [disabled] [32-bit]
+	Memory behind bridge: c8000000-c84fffff [size=5M] [32-bit]
+	Prefetchable memory behind bridge: 140000000000-14c0003fffff [size=786436M] [32-bit]
+	Secondary status: 66MHz- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- <SERR- <PERR-
+	BridgeCtl: Parity- SERR+ NoISA- VGA- VGA16- MAbort- >Reset- FastB2B-
+		PriDiscTmr- SecDiscTmr- DiscTmrStat- DiscTmrSERREn-
+	Capabilities: <access denied>
+	Kernel driver in use: pcieport
+
+e9:00.0 Processing accelerators: Advanced Micro Devices, Inc. [AMD/ATI] Device 75a0
+	Subsystem: Advanced Micro Devices, Inc. [AMD/ATI] Device 75a0
+	Control: I/O- Mem+ BusMaster+ SpecCycle- MemWINV- VGASnoop- ParErr- Stepping- SERR- FastB2B- DisINTx+
+	Status: Cap+ 66MHz- UDF- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- >SERR- <PERR- INTx-
+	Latency: 0
+	Interrupt: pin A routed to IRQ 109
+	NUMA node: 1
+	IOMMU group: 70
+	Region 0: Memory at 140000000000 (64-bit, prefetchable) [size=512G]
+	Region 2: Memory at 14c000200000 (64-bit, prefetchable) [size=2M]
+	Region 5: Memory at c8200000 (32-bit, non-prefetchable) [size=2M]
+	Expansion ROM at c8400000 [disabled] [size=128K]
+	Capabilities: <access denied>
+	Kernel driver in use: amdgpu
+
+f8:00.0 PCI bridge: Advanced Micro Devices, Inc. [AMD/ATI] Device 1501 (rev 01) (prog-if 00 [Normal decode])
+	Subsystem: Advanced Micro Devices, Inc. [AMD/ATI] Device 1501
+	Control: I/O+ Mem+ BusMaster+ SpecCycle- MemWINV- VGASnoop- ParErr- Stepping- SERR- FastB2B- DisINTx-
+	Status: Cap+ 66MHz- UDF- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- >SERR- <PERR- INTx-
+	Latency: 0, Cache Line Size: 64 bytes
+	NUMA node: 1
+	IOMMU group: 51
+	Bus: primary=f8, secondary=f9, subordinate=f9, sec-latency=0
+	I/O behind bridge: 0000f000-00000fff [disabled] [32-bit]
+	Memory behind bridge: cc000000-cc4fffff [size=5M] [32-bit]
+	Prefetchable memory behind bridge: 120000000000-12c0003fffff [size=786436M] [32-bit]
+	Secondary status: 66MHz- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- <SERR- <PERR-
+	BridgeCtl: Parity- SERR+ NoISA- VGA- VGA16- MAbort- >Reset- FastB2B-
+		PriDiscTmr- SecDiscTmr- DiscTmrStat- DiscTmrSERREn-
+	Capabilities: <access denied>
+	Kernel driver in use: pcieport
+
+f9:00.0 Processing accelerators: Advanced Micro Devices, Inc. [AMD/ATI] Device 75a0
+	Subsystem: Advanced Micro Devices, Inc. [AMD/ATI] Device 75a0
+	Control: I/O- Mem+ BusMaster+ SpecCycle- MemWINV- VGASnoop- ParErr- Stepping- SERR- FastB2B- DisINTx+
+	Status: Cap+ 66MHz- UDF- FastB2B- ParErr- DEVSEL=fast >TAbort- <TAbort- <MAbort- >SERR- <PERR- INTx-
+	Latency: 0
+	Interrupt: pin A routed to IRQ 85
+	NUMA node: 1
+	IOMMU group: 51
+	Region 0: Memory at 120000000000 (64-bit, prefetchable) [size=512G]
+	Region 2: Memory at 12c000200000 (64-bit, prefetchable) [size=2M]
+	Region 5: Memory at cc200000 (32-bit, non-prefetchable) [size=2M]
+	Expansion ROM at cc400000 [disabled] [size=128K]
+	Capabilities: <access denied>
+	Kernel driver in use: amdgpu
+

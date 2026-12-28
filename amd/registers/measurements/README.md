@@ -41,3 +41,11 @@ Where the simulator and the cards differ (found by running the hipcc programs in
 - The RX 6800 places the waves of a 256-thread group on SIMDs 0, 2, 1, 3 in turn (HW_ID1 bits 9:8), in wave32
   and in wave64 (four waves, SIMDs 0, 2, 1, 3), and the next slot (bits 4:0) after each four. The RX 6700 XT's
   `__smid` shows the same pattern. Other gfx103x chips (gfx1032 to gfx1036) share the simulator's model, unmeasured.
+
+## AMD Instinct MI350X, measured
+
+Read on 2026-12-26 from one rented MI350X OAM (ROCm 7.2.4 image, amdgpu 7.1.3, Linux 6.12), in `mi350x/`.
+VBIOS 113-M350-01-1K1-000C, PCI 1002:75a0 rev 00, Samsung HBM3E. `rocm-smi.txt` is `rocm-smi --showallinfo`.
+There is no `config.bin`: the rented container could not read the configuration space, so the simulated card
+does not replay it. Serial numbers and unique ids are removed as above.
+

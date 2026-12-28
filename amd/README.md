@@ -964,7 +964,7 @@ would on a card: its kernel's own `printf` (`[SDC FAULT] ...`), then
 
 | Folder | What |
 | --- | --- |
-| `profiles/` | MI250X, MI300X, MI325X, MI350X, MI455X, RX 6700 XT, RX 6800, RX 6900 XT, RX 7900 XTX and RX 9070 XT. MI325X was read from a physical card with `tools/rocminfo-to-profile.py`, and the RX 6800 and RX 6700 XT from real cards (`registers/measurements/`); the others come from public documentation and are placeholders (`verified: false`), and each file's header says which |
+| `profiles/` | MI250X, MI300X, MI325X, MI350X, MI455X, RX 6700 XT, RX 6800, RX 6900 XT, RX 7900 XTX and RX 9070 XT. MI325X was read from a physical card with `tools/rocminfo-to-profile.py`, and the MI350X, RX 6800 and RX 6700 XT from real cards (`registers/measurements/`); the others come from public documentation and are placeholders (`verified: false`), and each file's header says which |
 | `registers/` | the MMIO database (`mmio.yaml`), each model's registers and their power-on values (`gpus/`), the measurements from real cards, and the amdgpu headers' licence |
 | `src/` | the register model, the metrics table and CPER records; code objects, the CDNA and RDNA decoders and the executor; the HIP and HSA runtimes; ROCm SMI, AMD SMI and rocprofiler-sdk; the KFD topology |
 | `tools/` | `rocm-smi`, `amd-smi` and `rocm_agent_enumerator` for simulated machines, the generators of the HIP version script, the instruction tables and corpora (`rdna-ops.py`, `isa-corpus.py`, `isa-fuzz.py`) and rocprofiler-sdk's HIP call numbers, the scripts that characterize a card (`characterize-hip.cpp`, the DigitalOcean scripts), and `amd_exec_bench` and `amd_fatbin_extract` |
