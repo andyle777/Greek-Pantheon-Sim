@@ -141,9 +141,10 @@ In a browser: [pantheonsim.com/play](https://pantheonsim.com/play/). In GitHub A
 - **Your CUDA program fails with a message about the static runtime.** It was
   built without `-cudart shared`. Rebuild with it. If the message names a
   `libcudart.so` file instead, the program asks for another CUDA major version
-  than the simulator was built with: build the simulator with that one. Programs that link the CUDA
-  runtime statically, such as CuPy, cannot be simulated yet
-  ([docs/status.md](status.md)).
+  than the simulator was built with: build the simulator with that one. CuPy links the static runtime
+  too, pip wheels included: build it from source with
+  [scripts/build-cupy.sh](../scripts/build-cupy.sh)
+  ([how](../nvidia/docs/jit.md#cupy)).
 - **An AMD program says it carries code for the wrong GPU** (`hipErrorNoBinaryForGpu`).
   Build with the `gfx` name of the simulated GPU. `build/vgpu info --gpu amd/mi300x`
   shows it on the `gfx target` line.
