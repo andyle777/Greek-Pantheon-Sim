@@ -11,6 +11,7 @@
 #include <mutex>
 #include <unordered_map>
 
+#include "vgpu/clock_model.hpp"
 #include "vgpu/exec/scheduler.hpp"
 #include "vgpu/exec/texture.hpp"
 #include "vgpu/memory.hpp"
@@ -148,6 +149,15 @@ struct LaunchConfig {
   // The environment variables a launch reads, found in one pass by the caller (vgpu/exec/launch_env.hpp) and good for this launch
   // alone; null: the launch reads them itself.
   const LaunchEnv* env = nullptr;
+  // The timing annex (Turbo): per-class cycle costs the PTX engine charges
+  // the shared clock counter instead of one per warp instruction, and
+  // whether they apply. Off (the default) is Simple mode, bit for bit: the
+  // table is never consulted. Filled by the Turbo timing code
+  // (turbo/src/timing_annex) from the active profile's `timing:` section
+  // when VGPU_TIMING_ANNEX switches it on; an annex-less profile fills the
+  // all-ones table, which charges exactly what Simple mode charges.
+  TimingAnnexCosts timing_costs{};
+  bool timing_annex = false;
 };
 
 // Invoked periodically during a launch so long-running kernels can still

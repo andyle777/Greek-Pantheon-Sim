@@ -15,6 +15,19 @@
 namespace vgpu {
 inline constexpr uint64_t kGlobalTimerReadNs = 64;
 
+// Per-instruction-class cycle costs charged to the shared clock counter when
+// the timing annex is on (Turbo): cost of one warp instruction of each
+// vgpu::exec::InstClass, in that enum's order (Fp16, Fp32, Fp64, Integer,
+// BitConvert, Control, Memory, Tensor, Misc -- 9 entries, InstClass::Count).
+// All zeros (and the launch flag off) is Simple mode: one per warp
+// instruction, as before. Filled from the active profile's timing annex by
+// the Turbo timing code (turbo/src/timing_annex); the engines only read it.
+// Modelled parameters (GPGPU-Sim's published configs), not card
+// measurements -- the profile's timing evidence says which.
+struct TimingAnnexCosts {
+  uint32_t by_class[9] = {};
+};
+
 // The end of the SASS engine's step-budget error ("... instructions (an infinite loop?" + this + ")"), thrown from two places (the interpreter's run loop and
 // the tier's chain) that must say the same: a long wait on a clock reaches the budget too, and how to lift it (#687).
 inline constexpr const char* kSassStepBudgetHint =

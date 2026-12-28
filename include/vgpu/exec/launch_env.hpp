@@ -30,6 +30,7 @@ struct LaunchEnv {
   const char* fail_alloc = nullptr;   // VGPU_FAIL_ALLOC
   const char* fail_launch = nullptr;  // VGPU_FAIL_LAUNCH
   const char* fail_memcpy = nullptr;  // VGPU_FAIL_MEMCPY
+  const char* timing_annex = nullptr;  // VGPU_TIMING_ANNEX
 };
 
 LaunchEnv read_launch_env();   // (src/exec/launch_env.cpp: out of line, so the launch paths that call it carry a call and not the scan)

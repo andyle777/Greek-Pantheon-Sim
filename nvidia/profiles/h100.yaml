@@ -82,8 +82,42 @@ numerics:
   cublaslt_fp8_out_align: true      # cuBLASLt refuses an FP8 matmul into an E4M3 D (tensor-wise scales) unless m, k and the leading dimensions are multiples of 16
   tensor_int_sat_blocks: once      # block | once: where an integer mma.sync .satfinite clamps (block: every 128 bits of K; once: after the whole K)
   cublas_recorded: h100              # none | rtx3060 | t4 | a10g | a100 | h100: calls recorded on the card (nvidia/src/cublas_recorded.hpp)
+# Timing: GPGPU-Sim's published latency parameters for this part (SM90_H100 config),
+# carried as data for the opt-in timing annex (Turbo; Slice 1 of the fusion
+# programme). NOT used by the execution engine in Simple mode -- the simulator
+# does not model performance unless the annex is switched on
+# (VGPU_TIMING_ANNEX). All values are GPGPU-Sim core cycles except the
+# clock_*_mhz keys. The five slots of each arithmetic vector are the donor's
+# ADD,MAX,MUL,MAD,DIV (the donor's comment: all Div operations execute on the
+# SFU unit). The section is flat because the profile parser's YAML subset
+# nests one level only; the staged nested form was flattened at apply time,
+# values unchanged.
+
+timing:
+  clock_core_mhz: 1980
+  clock_interconnect_mhz: 3960
+  clock_l2_mhz: 3960
+  clock_dram_mhz: 3106
+  launch_kernel_cycles: 3000
+  launch_thread_block_cycles: 0
+  opcode_latency_int: [4, 4, 4, 4, 21]
+  opcode_latency_fp: [4, 4, 4, 4, 39]
+  opcode_latency_dp: [8, 8, 8, 8, 330]
+  opcode_latency_sfu: 23
+  opcode_latency_tensor: 24
+  opcode_initiation_int: [2, 2, 2, 2, 2]
+  opcode_initiation_fp: [2, 2, 2, 2, 4]
+  opcode_initiation_dp: [2, 2, 2, 2, 130]
+  opcode_initiation_sfu: 8
+  opcode_initiation_tensor: 8
+  memory_latency_l1: 41
+  memory_latency_shared: 29
+  memory_latency_l2_rop: 237
+  memory_latency_dram: 194
+  dram_timing_opt: "nbk=16:CCD=1:RRD=6:RCD=19:RAS=45:RP=19:RC=50:CL=19:WL=6:CDLR=8:WR=21:nbkgrp=4:CCDL=6:RTPL=8"
+  pipeline_widths: [4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 8, 4, 4]   # donor field order: ID_OC_SP,ID_OC_DP,ID_OC_INT,ID_OC_SFU,ID_OC_MEM,OC_EX_SP,OC_EX_DP,OC_EX_INT,OC_EX_SFU,OC_EX_MEM,EX_WB,ID_OC_TENSOR_CORE,OC_EX_TENSOR_CORE
 provenance:
-  documented: [layout.gpcs, layout.tpcs, layout.sms_per_tpc, telemetry.nvlink]
+  documented: [layout.gpcs, layout.tpcs, layout.sms_per_tpc, telemetry.nvlink, timing.clock_core_mhz, timing.clock_interconnect_mhz, timing.clock_l2_mhz, timing.clock_dram_mhz, timing.launch_kernel_cycles, timing.launch_thread_block_cycles, timing.opcode_latency_int, timing.opcode_latency_fp, timing.opcode_latency_dp, timing.opcode_latency_sfu, timing.opcode_latency_tensor, timing.opcode_initiation_int, timing.opcode_initiation_fp, timing.opcode_initiation_dp, timing.opcode_initiation_sfu, timing.opcode_initiation_tensor, timing.memory_latency_l1, timing.memory_latency_shared, timing.memory_latency_l2_rop, timing.memory_latency_dram, timing.dram_timing_opt, timing.pipeline_widths]
   inferred: [numerics.tensor_sum_fp8, numerics.tensor_sum_wgmma_fp8, numerics.tensor_sum_wgmma_fp8_chunk, numerics.tensor_sum_wgmma_fp8_grid, numerics.tensor_sum_wgmma_fp8_out_bits]
   measured: [numerics.tensor_sum, numerics.tensor_sum_chunk, numerics.tensor_sum_chunk_tf32, numerics.tensor_sum_grid, numerics.tensor_sum_wgmma, numerics.tensor_int_sat_blocks, numerics.cudnn_rope_alone, numerics.cublaslt_outer_vector_align, numerics.cublaslt_hopper_scale_n_any, numerics.cublaslt_fp8_out_align, numerics.cublas_recorded]
 evidence:
@@ -99,3 +133,4 @@ evidence:
   numerics.tensor_sum_fp8: "inferred, NOT run by us on a card. ptxas turns an FP8 mma.sync for sm_90 into a conversion to f16 and HMMA (the SASS shows F2FP.F16.E4M3.UNPACK_B), so the device's f16 rule sums the products. The 5,000 e4m3 and 5,000 e5m2 vectors with an f16 accumulator that Khattak and Mikaitis (arXiv 2512.07004) recorded on an H100 and on an H200 are reproduced by it; their f32-accumulator sets were recorded through wgmma with a zero accumulator and say nothing about mma.sync. The f32-accumulator form of mma.sync (the f32 FADD of C after the two HMMAs) is **inferred, sm_100 data only**: it rests on the 5,000 e4m3 and 5,000 e5m2 f32-accumulator vectors recorded on a B200 and on the SASS of nvcc 13.0.88; no Hopper mma.sync f32-accumulator vectors exist. docs/numerics/fp8-vectors.md, docs/matrix-numerics.md"
   numerics.tensor_sum_wgmma_fp8: "inferred, NOT run by us on a card. The 5,000 e4m3 and 5,000 e5m2 f32-accumulator vectors Khattak and Mikaitis recorded on an H100 and on an H200 through wgmma with a zero accumulator (arXiv 2512.07004; samples in nvidia/tests/data/tcpapers/fp8/) are reproduced bit for bit by one chunk of 32 products, each term cut 13 bits below the largest, the result cut to 13 fraction bits (tools/tcpapers/fit_fp8.py --zero-c); it is also MMA-Sim's Hopper wgmma FP8 rule (arXiv 2511.10909). Not seen with a non-zero accumulator or an f16 accumulator (the accumulator joins the chunk as it does on Ada), and not on a card of ours. Dense forms only: the sparse ones keep the sequential sum. A second, independent source agrees: Hawkeye (Badash et al., arXiv 2603.20421, MIT code github.com/badasherez/gpu-simulator, utils/utils.h) characterised an H100's QGMMA E4M3 as significand width 14 and one group of accumulator + 32 products (documented there, not run by us; the class stays inferred). docs/numerics/hawkeye-taming.md"
   telemetry.nvlink: "NVIDIA H100 data sheet and Hopper Architecture In-Depth: fourth-generation NVLink, 18 links, 900 GB/s per GPU on the SXM5 board. Not measured by us: no NVLink counter was read on a card, and the simulator keeps the counters at zero."
+  timing: "GPGPU-Sim 4.2.0 (gpgpu-sim/gpgpu-sim_distribution, head c3eeb6d1), configs/tested-cfgs/SM90_H100/gpgpusim.config: clock domains line 35, kernel launch latency line 11, opcode latencies and initiation intervals lines 59-68, L1 latency line 101, shared-memory latency line 112, L2 ROP and DRAM latencies lines 151-152, DRAM timing line 171, pipeline widths line 48. The donor's published model parameters for the H100, copied unchanged (extraction recorded in the Greek-Pantheon-Sim fusion programme notes, 28 Dec 2026; the section is flattened to the profile parser's one-level YAML subset, values unchanged). NOT measured on a card and NOT an NVIDIA document. The donor spells the tensor latency option '-ptx_opcode_latency_tesnor' (sic). Its DRAM clock domain (3106 MHz) is not this profile's telemetry.mem_clock_max_mhz (2619); the core domain (1980) matches telemetry.sm_clock_max_mhz. Licence: BSD, see THIRD_PARTY_NOTICES.md."

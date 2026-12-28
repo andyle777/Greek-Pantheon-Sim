@@ -72,8 +72,42 @@ numerics:
   tensor_sum_grid: 25              # a chunk's terms are cut at 2^(top - 25)
   tensor_sum_m8n8k4: chain_c_last   # sequential | volta | chain_c_last: mma.m8n8k4 (f32 accumulator; PTX engine)
   tensor_sum_sparse: ampere         # sequential | ampere: mma.sp / HMMA.SP with f16, bf16, tf32 operands
+# Timing: GPGPU-Sim's published latency parameters for this part (SM80_A100 config),
+# carried as data for the opt-in timing annex (Turbo; Slice 1 of the fusion
+# programme). NOT used by the execution engine in Simple mode -- the simulator
+# does not model performance unless the annex is switched on
+# (VGPU_TIMING_ANNEX). All values are GPGPU-Sim core cycles except the
+# clock_*_mhz keys. The five slots of each arithmetic vector are the donor's
+# ADD,MAX,MUL,MAD,DIV (the donor's comment: all Div operations execute on the
+# SFU unit). The section is flat because the profile parser's YAML subset
+# nests one level only; the staged nested form was flattened at apply time,
+# values unchanged.
+
+timing:
+  clock_core_mhz: 1410
+  clock_interconnect_mhz: 1410
+  clock_l2_mhz: 1410
+  clock_dram_mhz: 1512
+  launch_kernel_cycles: 5000
+  launch_thread_block_cycles: 0
+  opcode_latency_int: [4, 4, 4, 4, 21]
+  opcode_latency_fp: [4, 4, 4, 4, 39]
+  opcode_latency_dp: [6, 6, 6, 6, 330]
+  opcode_latency_sfu: 23
+  opcode_latency_tensor: 25
+  opcode_initiation_int: [2, 2, 2, 2, 2]
+  opcode_initiation_fp: [2, 2, 2, 2, 4]
+  opcode_initiation_dp: [4, 4, 4, 4, 130]
+  opcode_initiation_sfu: 8
+  opcode_initiation_tensor: 16
+  memory_latency_l1: 34
+  memory_latency_shared: 28
+  memory_latency_l2_rop: 200
+  memory_latency_dram: 190
+  dram_timing_opt: "nbk=16:CCD=1:RRD=7:RCD=22:RAS=50:RP=22:RC=72:CL=22:WL=4:CDLR=5:WR=19:nbkgrp=4:CCDL=4:RTPL=7"
+  pipeline_widths: [4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 8, 4, 4]   # donor field order: ID_OC_SP,ID_OC_DP,ID_OC_INT,ID_OC_SFU,ID_OC_MEM,OC_EX_SP,OC_EX_DP,OC_EX_INT,OC_EX_SFU,OC_EX_MEM,EX_WB,ID_OC_TENSOR_CORE,OC_EX_TENSOR_CORE
 provenance:
-  documented: [layout.gpcs, layout.tpcs, layout.sms_per_tpc, telemetry.nvlink]
+  documented: [layout.gpcs, layout.tpcs, layout.sms_per_tpc, telemetry.nvlink, timing.clock_core_mhz, timing.clock_interconnect_mhz, timing.clock_l2_mhz, timing.clock_dram_mhz, timing.launch_kernel_cycles, timing.launch_thread_block_cycles, timing.opcode_latency_int, timing.opcode_latency_fp, timing.opcode_latency_dp, timing.opcode_latency_sfu, timing.opcode_latency_tensor, timing.opcode_initiation_int, timing.opcode_initiation_fp, timing.opcode_initiation_dp, timing.opcode_initiation_sfu, timing.opcode_initiation_tensor, timing.memory_latency_l1, timing.memory_latency_shared, timing.memory_latency_l2_rop, timing.memory_latency_dram, timing.dram_timing_opt, timing.pipeline_widths]
   inferred: [numerics.tensor_sum, numerics.tensor_sum_chunk, numerics.tensor_sum_chunk_tf32, numerics.tensor_sum_grid, numerics.tensor_sum_m8n8k4, numerics.tensor_sum_sparse]
 evidence:
   layout: "NVIDIA A100 Tensor Core GPU Architecture whitepaper, Table 4 and its text: 'A100: 7 GPCs, 7 or 8 TPCs/GPC, 2 SMs/TPC, up to 16 SMs/GPC, 108 SMs', 54 TPCs. The spread of the TPCs over the GPCs is derived (even, larger first), never published. No card of ours has run a cluster occupancy query on this part, so nothing here is measured (nvidia/docs/clusters.md)."
@@ -81,3 +115,4 @@ evidence:
   numerics.tensor_sum_m8n8k4: "inferred from the A10G (sm_86, measured 2026-11-23, see numerics.tensor_sum_m8n8k4 of nvidia/profiles/a10g.yaml): ptxas emulates mma.m8n8k4 as f32 products added in order with C last on sm_80 and later; no card of this model was run, and the emulation is the cubin's (nvcc 13.0.88), not the hardware's. An f32 accumulator only. docs/numerics/m8n8k4-and-sparse.md"
   numerics.tensor_sum_sparse: "inferred from the A10G (sm_86, measured 2026-11-23, see numerics.tensor_sum_sparse of nvidia/profiles/a10g.yaml): the Ampere rule over the stored products; no card of this model was run. docs/numerics/m8n8k4-and-sparse.md"
   telemetry.nvlink: "NVIDIA A100 Tensor Core GPU Architecture whitepaper and the A100 data sheet: third-generation NVLink, 12 links, 600 GB/s per GPU on the SXM4 board. Not measured by us: no NVLink counter was read on a card, and the simulator keeps the counters at zero."
+  timing: "GPGPU-Sim 4.2.0 (gpgpu-sim/gpgpu-sim_distribution, head c3eeb6d1), configs/tested-cfgs/SM80_A100/gpgpusim.config: clock domains line 31, kernel launch latency line 11, opcode latencies and initiation intervals lines 55-64, L1 latency line 96, shared-memory latency line 106, L2 ROP and DRAM latencies lines 140-141, DRAM timing line 157, pipeline widths line 44. The donor's published model parameters for the A100, copied unchanged (extraction recorded in the Greek-Pantheon-Sim fusion programme notes, 28 Dec 2026; the section is flattened to the profile parser's one-level YAML subset, values unchanged). NOT measured on a card and NOT an NVIDIA document. The donor spells the tensor latency option '-ptx_opcode_latency_tesnor' (sic). Its DRAM clock domain (1512 MHz) is not this profile's telemetry.mem_clock_max_mhz (1593); the core domain (1410) matches telemetry.sm_clock_max_mhz. Licence: BSD, see THIRD_PARTY_NOTICES.md."

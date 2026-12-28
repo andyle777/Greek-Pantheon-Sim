@@ -13,6 +13,7 @@ third-party material.
 | NVIDIA cuDNN headers | **not included**; downloaded at build time by `scripts/fetch-cudnn-headers.py` from the `nvidia-cudnn-cu12` wheel into the build directory, each file checked against `scripts/cudnn-headers.sha256` | NVIDIA SDK license (in the wheel); not redistributed |
 | METIS 5.1.0 (graph ordering, used by `cusolverSpXcsrmetisndHost`) | `nvidia/third_party/metis/` | Apache-2.0 (`LICENSE.txt` there); Copyright 1995-2013 Regents of the University of Minnesota |
 | SFU-Sim recorded A100 outputs (reduced) | `nvidia/tests/data/mufu/sfu-sim.a100.vectors.txt` (test data only, never linked) | MIT; Copyright (c) 2026 SFU-Sim contributors; text below |
+| GPGPU-Sim timing values (Slice 1 timing annex) | `turbo/` timing-annex profiles (H100/A100 latency and throughput values extracted from GPGPU-Sim's published configuration files; values only, no GPGPU-Sim code) | BSD-3-Clause; Copyright (c) 2009-2011 Tor M. Aamodt and The University of British Columbia; text below |
 
 ## SFU-Sim (test data)
 
@@ -39,3 +40,38 @@ From https://github.com/hzX40000000/SFU-Sim, `test/offline/a100_sm80.tsv` (arXiv
     LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE.
+
+## GPGPU-Sim (timing annex values)
+
+From https://github.com/gpgpu-sim/gpgpu-sim_distribution — the Slice 1 timing
+annex (`turbo/`) uses latency/throughput **values** read from GPGPU-Sim's
+published H100/A100 configuration files, with per-value provenance recorded in
+the fork's extraction notes. No GPGPU-Sim source code is included or linked.
+Licence text:
+
+    Copyright (c) 2009-2011
+    Tor M. Aamodt and The University of British Columbia (UBC)
+    All rights reserved.
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions are met:
+
+    Redistributions of source code must retain the above copyright notice, this
+    list of conditions and the following disclaimer.
+    Redistributions in binary form must reproduce the above copyright notice, this
+    list of conditions and the following disclaimer in the documentation and/or
+    other materials provided with the distribution.
+    Neither the name of the copyright holders nor the names of its
+    contributors may be used to endorse or promote products derived from this
+    software without specific prior written permission.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+    ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+    WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+    DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+    FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+    DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+    SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+    CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+    OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+    OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

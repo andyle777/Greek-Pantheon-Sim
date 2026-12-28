@@ -38,6 +38,7 @@ LaunchEnv read_launch_env() {
         break;
       case 'T':
         if (s[1] == 'C') take(e.tc_exact, is(s, "TC_EXACT"));
+        else if (s[1] == 'I' && s[2] == 'M') take(e.timing_annex, is(s, "TIMING_ANNEX"));
         else if (s[1] == 'I' && s[2] == 'E' && s[3] == 'R' && s[4] == '_') {
           take(e.tier_stats, is(s, "TIER_STATS"));
           take(e.tier_chain, is(s, "TIER_CHAIN"));
@@ -97,6 +98,7 @@ LaunchEnv read_launch_env() {
   e.fail_alloc = std::getenv("VGPU_FAIL_ALLOC");
   e.fail_launch = std::getenv("VGPU_FAIL_LAUNCH");
   e.fail_memcpy = std::getenv("VGPU_FAIL_MEMCPY");
+  e.timing_annex = std::getenv("VGPU_TIMING_ANNEX");
 #endif
   return e;
 }

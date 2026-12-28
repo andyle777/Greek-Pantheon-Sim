@@ -1,0 +1,557 @@
+diff --git a/turbo/README.md b/turbo/README.md
+new file mode 100644
+index 0000000..c9ba559
+--- /dev/null
++++ b/turbo/README.md
+@@ -0,0 +1,19 @@
++# Turbo mode
++
++This folder is reserved for Turbo mode. It holds no code yet: the build does not read it, and `vgpu` has no Turbo switch. Everything the simulator does
++today is Simple mode. [docs/modes.md](../docs/modes.md) explains the two.
++
++When the code arrives it goes here:
++
++| Path | What it holds |
++| --- | --- |
++| `turbo/src/` | Turbo-only source files |
++| `turbo/patches/` | Changes Turbo needs in the shared engine (`src/`, `include/`, `nvidia/`, `amd/`), one topic a patch |
++| `turbo/tests/` | Tests of Turbo |
++| `turbo/docs/` | Its documents |
++
++Rules for the split:
++
++- Simple mode builds and passes its tests with this folder deleted.
++- The shared engine does not include or name anything under `turbo/`.
++- A Turbo change never alters a Simple mode result.
+diff --git a/turbo/src/timing_annex.cpp b/turbo/src/timing_annex.cpp
+new file mode 100644
+index 0000000..a2a4e89
+--- /dev/null
++++ b/turbo/src/timing_annex.cpp
+@@ -0,0 +1,113 @@
++#include "timing_annex.hpp"
++
++#include <cstring>
++
++#include "vgpu/embedded_profiles.hpp"
++#include "vgpu/yamlish.hpp"
++
++namespace vgpu::turbo {
++namespace {
++
++using yamlish::Value;
++
++const Value* find(const Value& map_value, const char* key) {
++  if (map_value.kind != Value::Kind::Map) return nullptr;
++  auto it = map_value.map.find(key);
++  return it == map_value.map.end() ? nullptr : &it->second;
++}
++
++int64_t as_int(const Value* v, int64_t fallback = 0) {
++  return v && v->kind == Value::Kind::Int ? v->i : fallback;
++}
++
++std::array<int64_t, 5> as_slots(const Value* v) {
++  std::array<int64_t, 5> out{};
++  if (v && v->kind == Value::Kind::List)
++    for (size_t i = 0; i < out.size() && i < v->list.size(); ++i)
++      if (v->list[i].kind == Value::Kind::Int) out[i] = v->list[i].i;
++  return out;
++}
++
++}  // namespace
++
++std::optional<TimingAnnexData> parse_timing_annex(const std::string& profile_yaml, const std::string& origin) {
++  const Value doc = yamlish::parse(profile_yaml, origin);
++  const Value* timing = find(doc, "timing");
++  if (!timing || timing->kind != Value::Kind::Map) return std::nullopt;
++  TimingAnnexData d;
++  d.clock_core_mhz = as_int(find(*timing, "clock_core_mhz"));
++  d.clock_interconnect_mhz = as_int(find(*timing, "clock_interconnect_mhz"));
++  d.clock_l2_mhz = as_int(find(*timing, "clock_l2_mhz"));
++  d.clock_dram_mhz = as_int(find(*timing, "clock_dram_mhz"));
++  d.launch_kernel_cycles = as_int(find(*timing, "launch_kernel_cycles"));
++  d.launch_thread_block_cycles = as_int(find(*timing, "launch_thread_block_cycles"));
++  d.opcode_latency_int = as_slots(find(*timing, "opcode_latency_int"));
++  d.opcode_latency_fp = as_slots(find(*timing, "opcode_latency_fp"));
++  d.opcode_latency_dp = as_slots(find(*timing, "opcode_latency_dp"));
++  d.opcode_latency_sfu = as_int(find(*timing, "opcode_latency_sfu"));
++  d.opcode_latency_tensor = as_int(find(*timing, "opcode_latency_tensor"));
++  d.opcode_initiation_int = as_slots(find(*timing, "opcode_initiation_int"));
++  d.opcode_initiation_fp = as_slots(find(*timing, "opcode_initiation_fp"));
++  d.opcode_initiation_dp = as_slots(find(*timing, "opcode_initiation_dp"));
++  d.opcode_initiation_sfu = as_int(find(*timing, "opcode_initiation_sfu"));
++  d.opcode_initiation_tensor = as_int(find(*timing, "opcode_initiation_tensor"));
++  d.memory_latency_l1 = as_int(find(*timing, "memory_latency_l1"));
++  d.memory_latency_shared = as_int(find(*timing, "memory_latency_shared"));
++  d.memory_latency_l2_rop = as_int(find(*timing, "memory_latency_l2_rop"));
++  d.memory_latency_dram = as_int(find(*timing, "memory_latency_dram"));
++  if (const Value* s = find(*timing, "dram_timing_opt"); s && s->kind == Value::Kind::Str) d.dram_timing_opt = s->str;
++  if (const Value* w = find(*timing, "pipeline_widths"); w && w->kind == Value::Kind::List)
++    for (size_t i = 0; i < d.pipeline_widths.size() && i < w->list.size(); ++i)
++      if (w->list[i].kind == Value::Kind::Int) d.pipeline_widths[i] = w->list[i].i;
++  return d;
++}
++
++const char* embedded_profile_yaml(const std::string& profile_id) {
++  for (const auto& table :
++       {std::pair<const embedded::EmbeddedProfile*, size_t>{embedded::kProfiles, std::size(embedded::kProfiles)},
++        std::pair<const embedded::EmbeddedProfile*, size_t>{embedded::kEngineProfiles, std::size(embedded::kEngineProfiles)}})
++    for (size_t i = 0; i < table.second; ++i)
++      if (profile_id == table.first[i].id) return table.first[i].yaml;
++  return nullptr;
++}
++
++TimingAnnexCosts costs_of(const TimingAnnexData& annex) {
++  // The class order of vgpu::exec::InstClass (launch.hpp): the table in
++  // clock_model.hpp is a plain array bound to that order; this fill site is
++  // where the binding is asserted.
++  static_assert(static_cast<size_t>(exec::InstClass::Count) == 9, "TimingAnnexCosts is bound to the 9 InstClass entries");
++  TimingAnnexCosts c;
++  const auto at = [&c](exec::InstClass cls) -> uint32_t& { return c.by_class[static_cast<size_t>(cls)]; };
++  at(exec::InstClass::Fp16) = static_cast<uint32_t>(annex.opcode_latency_fp[0]);   // no donor fp16 table: the fp ADD slot
++  at(exec::InstClass::Fp32) = static_cast<uint32_t>(annex.opcode_latency_fp[0]);
++  at(exec::InstClass::Fp64) = static_cast<uint32_t>(annex.opcode_latency_dp[0]);
++  at(exec::InstClass::Integer) = static_cast<uint32_t>(annex.opcode_latency_int[0]);
++  at(exec::InstClass::BitConvert) = 1;   // absent in the donor: today's charge
++  at(exec::InstClass::Control) = 1;      // absent in the donor: today's charge
++  at(exec::InstClass::Memory) = static_cast<uint32_t>(annex.memory_latency_l1);
++  at(exec::InstClass::Tensor) = static_cast<uint32_t>(annex.opcode_latency_tensor);
++  at(exec::InstClass::Misc) = 1;         // absent as a class: today's charge
++  return c;
++}
++
++TimingAnnexCosts ones_costs() {
++  TimingAnnexCosts c;
++  for (auto& v : c.by_class) v = 1;
++  return c;
++}
++
++bool timing_annex_switched_on(const exec::LaunchEnv& env) {
++  return env.timing_annex && !(env.timing_annex[0] == '0' && env.timing_annex[1] == '\0');
++}
++
++bool apply_timing_annex(const std::string& profile_id, const exec::LaunchEnv& env, exec::LaunchConfig& cfg) {
++  if (!timing_annex_switched_on(env)) return false;
++  cfg.timing_annex = true;
++  cfg.timing_costs = ones_costs();
++  if (const char* yaml = embedded_profile_yaml(profile_id)) {
++    if (const auto annex = parse_timing_annex(yaml, profile_id)) cfg.timing_costs = costs_of(*annex);
++  }
++  return true;
++}
++
++}  // namespace vgpu::turbo
+diff --git a/turbo/src/timing_annex.hpp b/turbo/src/timing_annex.hpp
+new file mode 100644
+index 0000000..74c1ad8
+--- /dev/null
++++ b/turbo/src/timing_annex.hpp
+@@ -0,0 +1,99 @@
++// Slice 1 -- the NVIDIA timing annex (Turbo).
++//
++// Reads a device profile's `timing:` section (GPGPU-Sim's published latency
++// parameters for the part, carried as data in nvidia/profiles/*.yaml) and
++// maps it to the per-instruction-class cost table the PTX engine charges
++// when the annex is switched on. Everything here is Turbo-only: Simple mode
++// never calls it, and with VGPU_TIMING_ANNEX unset a launch's LaunchConfig
++// keeps its default (flag off, table unused), bit for bit.
++//
++// Charging rules (the fusion programme's Slice 1 design note):
++//   - Per warp instruction issued, the charge is the class cost instead of 1.
++//   - Integer/Fp32/Fp16 take their group's ADD slot (the donor's first four
++//     slots are equal in both annexed configs; the DIV slot is NOT resolved
++//     in v1 -- a div charges its class cost, an undercharge, stated plainly).
++//   - Fp16 maps to the fp table: the donor has no fp16 table (absent in the
++//     extraction, not filled).
++//   - Tensor takes the tensor latency; Memory takes the L1 latency for
++//     every Memory-class instruction (the functional engine has no cache
++//     model, so it cannot know hit from miss; shared/l2_rop/dram ride in
++//     the annex uncharged, for the future cycle model).
++//   - BitConvert, Control and Misc have no donor counterpart: they charge
++//     today's 1.
++//   - The SFU value rides in the annex uncharged: PantheonSim has no SFU
++//     class (transcendentals classify by width).
++//   - Initiation intervals and launch latency are carried, not charged.
++//   - The timer-read surcharge (kGlobalTimerReadNs) is unchanged; the
++//     donor has no sreg-read value.
++//   - A fully predicated-off instruction still charges: latency per issued
++//     op is the donor's model too.
++// Scope of v1: the PTX engine only (the donor tables are PTX opcode
++// latencies). The SASS engine is unchanged.
++#pragma once
++
++#include <array>
++#include <cstdint>
++#include <optional>
++#include <string>
++
++#include "vgpu/clock_model.hpp"
++#include "vgpu/exec/launch.hpp"
++
++namespace vgpu::turbo {
++
++// One profile's `timing:` section, as parsed. The arithmetic vectors are
++// the donor's five slots: ADD, MAX, MUL, MAD, DIV.
++struct TimingAnnexData {
++  int64_t clock_core_mhz = 0;
++  int64_t clock_interconnect_mhz = 0;
++  int64_t clock_l2_mhz = 0;
++  int64_t clock_dram_mhz = 0;
++  int64_t launch_kernel_cycles = 0;
++  int64_t launch_thread_block_cycles = 0;
++  std::array<int64_t, 5> opcode_latency_int{};
++  std::array<int64_t, 5> opcode_latency_fp{};
++  std::array<int64_t, 5> opcode_latency_dp{};
++  int64_t opcode_latency_sfu = 0;
++  int64_t opcode_latency_tensor = 0;
++  std::array<int64_t, 5> opcode_initiation_int{};
++  std::array<int64_t, 5> opcode_initiation_fp{};
++  std::array<int64_t, 5> opcode_initiation_dp{};
++  int64_t opcode_initiation_sfu = 0;
++  int64_t opcode_initiation_tensor = 0;
++  int64_t memory_latency_l1 = 0;
++  int64_t memory_latency_shared = 0;
++  int64_t memory_latency_l2_rop = 0;
++  int64_t memory_latency_dram = 0;
++  std::string dram_timing_opt;
++  std::array<int64_t, 13> pipeline_widths{};
++};
++
++// Parses the `timing:` section of a profile document. Nullopt when the
++// profile has no such section (an annex-less profile). Throws the profile
++// parser's error on a malformed document, like DeviceProfile::from_yaml.
++std::optional<TimingAnnexData> parse_timing_annex(const std::string& profile_yaml, const std::string& origin);
++
++// The embedded YAML of a profile by id ("nvidia/h100"), or null when the id
++// is not an embedded profile.
++const char* embedded_profile_yaml(const std::string& profile_id);
++
++// The per-class cost table a parsed annex charges (the mapping above).
++TimingAnnexCosts costs_of(const TimingAnnexData& annex);
++
++// The all-ones table: every class charges today's 1. What an annex-less
++// profile charges with the switch on -- indistinguishable from switch-off.
++TimingAnnexCosts ones_costs();
++
++// Whether VGPU_TIMING_ANNEX, as read into the launch environment, switches
++// the annex on: set, and not exactly "0" (the house reading of the boolean
++// VGPU_* switches).
++bool timing_annex_switched_on(const exec::LaunchEnv& env);
++
++// Fills `cfg` for a launch on the embedded profile `profile_id`: when the
++// switch is on, sets cfg.timing_annex and cfg.timing_costs (the annex's
++// table, or the all-ones table for an annex-less or unknown profile) and
++// returns true; when the switch is off, leaves `cfg` untouched and returns
++// false.
++bool apply_timing_annex(const std::string& profile_id, const exec::LaunchEnv& env, exec::LaunchConfig& cfg);
++
++}  // namespace vgpu::turbo
+diff --git a/turbo/tests/build_and_run.sh b/turbo/tests/build_and_run.sh
+new file mode 100644
+index 0000000..e2f0314
+--- /dev/null
++++ b/turbo/tests/build_and_run.sh
+@@ -0,0 +1,18 @@
++#!/bin/sh
++# Builds and runs the Turbo timing-annex tests against an existing Simple
++# build of the tree. Turbo is not part of the Simple build (turbo/README.md:
++# Simple builds and passes its tests with this folder deleted), so these
++# tests compile standalone against the built libvgpu and the generated
++# embedded-profiles header.
++#
++# Usage: turbo/tests/build_and_run.sh [build-dir]   (default: build)
++set -e
++ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
++BUILD=${1:-"$ROOT/build"}
++CXX=${CXX:-g++}
++OUT=$(mktemp -d)
++trap 'rm -rf "$OUT"' EXIT
++"$CXX" -std=c++20 -O1 -I"$ROOT/include" -I"$BUILD/generated" -I"$ROOT/tests/framework" -I"$ROOT/turbo/src" \
++  "$ROOT/turbo/src/timing_annex.cpp" "$ROOT/turbo/tests/test_timing_annex.cpp" \
++  "$BUILD/libvgpu.a" -lpthread -o "$OUT/test_timing_annex"
++"$OUT/test_timing_annex"
+diff --git a/turbo/tests/test_timing_annex.cpp b/turbo/tests/test_timing_annex.cpp
+new file mode 100644
+index 0000000..133a3a5
+--- /dev/null
++++ b/turbo/tests/test_timing_annex.cpp
+@@ -0,0 +1,278 @@
++// Slice 1 -- the NVIDIA timing annex: tests.
++//
++// The expected values are computed from the annex by the charging rules in
++// turbo/src/timing_annex.hpp -- the tests encode the formula, not a copied
++// magic number. Build and run via turbo/tests/build_and_run.sh (Turbo is
++// not part of the Simple build; see turbo/README.md).
++#include <cstring>
++#include <string>
++#include <vector>
++
++#include "timing_annex.hpp"
++#include "vgpu/error.hpp"
++#include "vgpu/exec/launch.hpp"
++#include "vgpu/memory.hpp"
++#include "vgpu/profile.hpp"
++#include "vgpu/ptx/parser.hpp"
++#include "vgpu/registry.hpp"
++#include "vtest.hpp"
++
++using namespace vgpu;
++using vgpu::exec::LaunchConfig;
++
++namespace {
++
++std::vector<uint8_t> arg_u64(uint64_t v) {
++  std::vector<uint8_t> b(8);
++  std::memcpy(b.data(), &v, 8);
++  return b;
++}
++
++turbo::TimingAnnexData annex_of(const char* id) {
++  const char* yaml = turbo::embedded_profile_yaml(id);
++  VCHECK(yaml != nullptr);
++  auto annex = turbo::parse_timing_annex(yaml, id);
++  VCHECK(annex.has_value());
++  return *annex;
++}
++
++}  // namespace
++
++VTEST(parse_h100_annex_fields) {
++  const auto d = annex_of("nvidia/h100");
++  VCHECK_EQ(d.clock_core_mhz, 1980);
++  VCHECK_EQ(d.clock_interconnect_mhz, 3960);
++  VCHECK_EQ(d.clock_l2_mhz, 3960);
++  VCHECK_EQ(d.clock_dram_mhz, 3106);
++  VCHECK_EQ(d.launch_kernel_cycles, 3000);
++  VCHECK_EQ(d.launch_thread_block_cycles, 0);
++  VCHECK_EQ(d.opcode_latency_int[0], 4);    // ADD slot
++  VCHECK_EQ(d.opcode_latency_int[4], 21);   // DIV slot
++  VCHECK_EQ(d.opcode_latency_fp[4], 39);
++  VCHECK_EQ(d.opcode_latency_dp[0], 8);
++  VCHECK_EQ(d.opcode_latency_dp[4], 330);
++  VCHECK_EQ(d.opcode_latency_sfu, 23);
++  VCHECK_EQ(d.opcode_latency_tensor, 24);
++  VCHECK_EQ(d.opcode_initiation_dp[4], 130);
++  VCHECK_EQ(d.opcode_initiation_tensor, 8);
++  VCHECK_EQ(d.memory_latency_l1, 41);
++  VCHECK_EQ(d.memory_latency_shared, 29);
++  VCHECK_EQ(d.memory_latency_l2_rop, 237);
++  VCHECK_EQ(d.memory_latency_dram, 194);
++  VCHECK(d.dram_timing_opt.rfind("nbk=16:CCD=1:RRD=6", 0) == 0);
++  VCHECK_EQ(d.pipeline_widths[10], 8);   // EX_WB, the one non-4 width
++}
++
++VTEST(parse_a100_annex_fields) {
++  const auto d = annex_of("nvidia/a100");
++  VCHECK_EQ(d.clock_core_mhz, 1410);
++  VCHECK_EQ(d.clock_dram_mhz, 1512);
++  VCHECK_EQ(d.launch_kernel_cycles, 5000);   // the A100's own figure, not the H100's 3000
++  VCHECK_EQ(d.opcode_latency_dp[0], 6);
++  VCHECK_EQ(d.opcode_latency_tensor, 25);
++  VCHECK_EQ(d.opcode_initiation_tensor, 16);
++  VCHECK_EQ(d.memory_latency_l1, 34);
++  VCHECK_EQ(d.memory_latency_shared, 28);
++  VCHECK_EQ(d.memory_latency_l2_rop, 200);
++  VCHECK_EQ(d.memory_latency_dram, 190);
++}
++
++VTEST(annex_less_profile_has_no_annex) {
++  const char* yaml = turbo::embedded_profile_yaml("nvidia/t4");
++  VCHECK(yaml != nullptr);
++  VCHECK(!turbo::parse_timing_annex(yaml, "nvidia/t4").has_value());
++  VCHECK(turbo::embedded_profile_yaml("nvidia/no-such-card") == nullptr);
++}
++
++VTEST(costs_mapping) {
++  using exec::InstClass;
++  const auto h = turbo::costs_of(annex_of("nvidia/h100"));
++  const auto at = [&h](InstClass c) { return h.by_class[static_cast<size_t>(c)]; };
++  VCHECK_EQ(at(InstClass::Fp16), 4u);        // the fp ADD slot (no donor fp16 table)
++  VCHECK_EQ(at(InstClass::Fp32), 4u);
++  VCHECK_EQ(at(InstClass::Fp64), 8u);
++  VCHECK_EQ(at(InstClass::Integer), 4u);
++  VCHECK_EQ(at(InstClass::Memory), 41u);     // the L1 latency
++  VCHECK_EQ(at(InstClass::Tensor), 24u);
++  VCHECK_EQ(at(InstClass::BitConvert), 1u);  // absent in the donor: today's charge
++  VCHECK_EQ(at(InstClass::Control), 1u);
++  VCHECK_EQ(at(InstClass::Misc), 1u);
++  const auto a = turbo::costs_of(annex_of("nvidia/a100"));
++  VCHECK_EQ(a.by_class[static_cast<size_t>(InstClass::Fp64)], 6u);
++  VCHECK_EQ(a.by_class[static_cast<size_t>(InstClass::Memory)], 34u);
++  VCHECK_EQ(a.by_class[static_cast<size_t>(InstClass::Tensor)], 25u);
++  const auto ones = turbo::ones_costs();
++  for (uint32_t v : ones.by_class) VCHECK_EQ(v, 1u);
++}
++
++VTEST(switch_semantics) {
++  exec::LaunchEnv env;
++  VCHECK(!turbo::timing_annex_switched_on(env));   // unset: off
++  env.timing_annex = "0";
++  VCHECK(!turbo::timing_annex_switched_on(env));   // exactly "0": off
++  env.timing_annex = "1";
++  VCHECK(turbo::timing_annex_switched_on(env));
++  // On fills the config.
++  LaunchConfig cfg;
++  VCHECK(turbo::apply_timing_annex("nvidia/h100", env, cfg));
++  VCHECK(cfg.timing_annex);
++  // Off leaves the config untouched.
++  env.timing_annex = nullptr;
++  LaunchConfig cfg2;
++  VCHECK(!turbo::apply_timing_annex("nvidia/h100", env, cfg2));
++  VCHECK(!cfg2.timing_annex);
++}
++
++VTEST(merged_profiles_load_and_the_evidence_entry_is_load_bearing) {
++  // The merged h100/a100 profiles pass the loader's provenance/evidence
++  // validation (all three merge blocks together).
++  for (const char* id : {"nvidia/h100", "nvidia/a100"}) {
++    const char* yaml = turbo::embedded_profile_yaml(id);
++    VCHECK(yaml != nullptr);
++    DeviceProfile p = DeviceProfile::from_yaml(yaml, id);
++    VCHECK(p.provenance_of("timing.opcode_latency_int") == Provenance::Documented);
++    VCHECK(!p.evidence_of("timing.opcode_latency_int").empty());
++  }
++  // Negative: the same document with the timing evidence entry removed is
++  // refused -- blocks 2+3 are load-bearing, not decoration.
++  const char* yaml = turbo::embedded_profile_yaml("nvidia/h100");
++  std::string broken = yaml;
++  const size_t pos = broken.rfind("\n  timing: \"GPGPU-Sim");
++  VCHECK(pos != std::string::npos);
++  broken.erase(pos);
++  auto err = VCAPTURE(Error, DeviceProfile::from_yaml(broken, "nvidia/h100 (evidence removed)"));
++  VCHECK(!err.message().empty());
++}
++
++namespace {
++
++// Reads %globaltimer, runs a fixed mix (3x add.s32, 2x mul.f32, 1x add.f64,
++// 1x ld.global), reads %globaltimer again, stores the difference (plus the
++// loaded value, which is 0 in a zeroed buffer, so the store is the delta).
++const char* kDelta = R"(
++.version 8.3
++.target sm_90
++.address_size 64
++.visible .entry delta(.param .u64 buf)
++{
++    .reg .b32 %r<8>;
++    .reg .b64 %rd<12>;
++    .reg .f32 %f<4>;
++    .reg .f64 %fd<4>;
++    ld.param.u64 %rd10, [buf];
++    mov.s32 %r1, 3;
++    mov.s32 %r2, 4;
++    mov.f32 %f1, 1.5;
++    mov.f32 %f2, 2.5;
++    mov.f64 %fd1, 1.25;
++    mov.u64 %rd1, %globaltimer;
++    add.s32 %r3, %r1, %r2;
++    add.s32 %r4, %r3, %r1;
++    add.s32 %r5, %r4, %r2;
++    mul.f32 %f3, %f1, %f2;
++    mul.f32 %f1, %f3, %f2;
++    add.f64 %fd2, %fd1, %fd1;
++    ld.global.u64 %rd9, [%rd10];
++    mov.u64 %rd2, %globaltimer;
++    sub.u64 %rd3, %rd2, %rd1;
++    add.u64 %rd3, %rd3, %rd9;
++    st.global.u64 [%rd10], %rd3;
++    ret;
++}
++)";
++
++uint64_t run_delta(const char* profile_id, bool annex_on) {
++  ptx::Module m = ptx::parse(kDelta);
++  DeviceProfile prof = load_gpu(profile_id);
++  MemoryManager mem(1 << 20);
++  const uint64_t buf = mem.alloc(8);
++  LaunchConfig cfg;
++  cfg.block = {1, 1, 1};
++  if (annex_on) {
++    exec::LaunchEnv env;
++    env.timing_annex = "1";
++    VCHECK(turbo::apply_timing_annex(profile_id, env, cfg));
++    VCHECK(cfg.timing_annex);
++  }
++  exec::launch(m.entries[0], cfg, {arg_u64(buf)}, mem, prof);
++  uint64_t out = 0;
++  mem.read(buf, &out, 8);
++  mem.free(buf);
++  return out;
++}
++
++}  // namespace
++
++VTEST(delta_kernel_switch_off_is_simple) {
++  // 7 instructions between the reads + the second read's own charge (1)
++  // + its surcharge (64): 72, exactly what Simple mode has always returned.
++  VCHECK_EQ(run_delta("nvidia/h100", false), 72ull);
++}
++
++VTEST(delta_kernel_switch_on_h100) {
++  // 3*Integer(4) + 2*Fp32(4) + 1*Fp64(8) + 1*Memory(41) + the second read's
++  // own charge (Misc, 1) + its surcharge (64): 134.
++  VCHECK_EQ(run_delta("nvidia/h100", true), 134ull);
++}
++
++VTEST(delta_kernel_switch_on_annex_less_profile_is_simple) {
++  // The all-ones fallback: switch on, no annex in the profile, same delta
++  // as switch-off.
++  VCHECK_EQ(run_delta("nvidia/t4", true), 72ull);
++}
++
++namespace {
++
++// Busy-wait on %globaltimer with a load in the loop body, so the annex's
++// Memory charge (41 on the H100) moves the pass rate materially:
++//   Simple: 5 instructions + 64 per pass = 69 per pass.
++//   Annex:  Misc 1 + Memory 41 + Integer 4 + Misc 1 + Control 1 + 64 = 112.
++const char* kSpin = R"(
++.version 8.3
++.target sm_90
++.address_size 64
++.visible .entry spin2(.param .u64 buf, .param .u64 ns)
++{
++    .reg .pred %p<2>;
++    .reg .b64 %rd<12>;
++    ld.param.u64 %rd10, [buf];
++    ld.param.u64 %rd3, [ns];
++    mov.u64 %rd1, %globaltimer;
++LOOP:
++    mov.u64 %rd2, %globaltimer;
++    ld.global.u64 %rd9, [%rd10];
++    sub.u64 %rd4, %rd2, %rd1;
++    setp.lt.u64 %p1, %rd4, %rd3;
++    @%p1 bra LOOP;
++    ret;
++}
++)";
++
++uint64_t run_spin(bool annex_on) {
++  ptx::Module m = ptx::parse(kSpin);
++  DeviceProfile prof = load_gpu("nvidia/h100");
++  MemoryManager mem(1 << 20);
++  const uint64_t buf = mem.alloc(8);
++  LaunchConfig cfg;
++  cfg.block = {1, 1, 1};
++  if (annex_on) {
++    exec::LaunchEnv env;
++    env.timing_annex = "1";
++    VCHECK(turbo::apply_timing_annex("nvidia/h100", env, cfg));
++  }
++  auto st = exec::launch(m.entries[0], cfg, {arg_u64(buf), arg_u64(690000)}, mem, prof);
++  mem.free(buf);
++  return st.instructions;
++}
++
++}  // namespace
++
++VTEST(busy_wait_advances_faster_with_the_annex) {
++  const uint64_t off = run_spin(false);   // 3 setup + 10,000 passes x 5 = 50,003
++  const uint64_t on = run_spin(true);     // 3 setup + 6,161 passes x 5 = 30,808
++  VCHECK(off > 49900 && off < 50100);
++  VCHECK(on > 30700 && on < 30950);
++  VCHECK(on < off);
++}
++
++VTEST_MAIN

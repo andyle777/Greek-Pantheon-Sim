@@ -3692,7 +3692,9 @@ class Interpreter {
       const InstClass cls = class_of_pc(w.paths[idx].pc);
       stats_.inst_by_class[static_cast<size_t>(cls)] += lanes;
       if (cls == InstClass::Tensor) ++stats_.tensor_instructions;
-      if (ctx.clock) ++*ctx.clock;
+      // The timing annex (Turbo) charges the class's cycle cost instead of
+      // one; off, this is the same increment as always (vgpu/clock_model.hpp).
+      if (ctx.clock) *ctx.clock += cfg_.timing_annex ? cfg_.timing_costs.by_class[static_cast<size_t>(cls)] : 1;
       // Per-opcode issue count, alongside the class histogram. Counted per
       // warp-level issue like `instructions`, so the two are comparable.
       if (opcode_id) {
@@ -3847,7 +3849,20 @@ class Interpreter {
         const size_t c = static_cast<size_t>(__builtin_ctz(bits));
         stats_.inst_by_class[c] += by_class[c] * lanes;
       }
-      if (ctx.clock) *ctx.clock += n;
+      if (ctx.clock) {
+        // The timing annex (Turbo) charges the batch by its own class
+        // histogram, exactly as the main loop charges per instruction; off,
+        // the batch charges its count, as always (vgpu/clock_model.hpp).
+        uint64_t charge = n;
+        if (cfg_.timing_annex) {
+          charge = 0;
+          for (uint32_t bits = seen; bits; bits &= bits - 1) {
+            const size_t c = static_cast<size_t>(__builtin_ctz(bits));
+            charge += static_cast<uint64_t>(by_class[c]) * cfg_.timing_costs.by_class[c];
+          }
+        }
+        *ctx.clock += charge;
+      }
       w.steps = steps;
       path.pc = pc;
     }
