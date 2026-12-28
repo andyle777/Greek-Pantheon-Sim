@@ -263,6 +263,7 @@ e2e_driver_gaps	yes	no	yes	yes	2	3	no	no			e2e	0.36	0.52	0.28	0.45		asan,build+u
 e2e_driver_mma_divergence	yes	no	yes	yes	3	2	no	no			e2e	0.08	0.22	0.08	0.09		asan,build+unit,ml,tsan			4 file(s) read, none starts a thread	
 e2e_driver_texture_gaps	yes	no	yes	yes	1	3	no	no			e2e	0.76	3.21	2.32	1.0		asan,build+unit,ml,tsan			4 file(s) read, none starts a thread	
 e2e_driver_vmm_chunks	yes	no	yes	yes	1	1	no	no			e2e	0.25	0.67	0.53	0.31		asan,build+unit,ml,tsan			4 file(s) read, none starts a thread	
+e2e_driver_vmm_pointer	yes	no	yes	yes	2	3	no	no			e2e	0.25	0.67	0.53	0.31		asan,build+unit,ml,tsan			4 file(s) read, none starts a thread	1 file(s) read, none starts a thread, times copied from e2e_driver_vmm_chunks, not measured
 e2e_dsmem_cluster	yes	no	yes	yes	2	2	no	no			e2e	2.74	1.99	1.76	2.54		asan,build+unit,ml,tsan			3 file(s) read, none starts a thread	
 e2e_dynamic_parallelism	yes	no	yes	yes	3	1	no	no			e2e	1.92	1.99	1.42	0.85		asan,build+unit,ml,tsan			3 file(s) read, none starts a thread	
 e2e_exit_teardown	yes	yes	yes	yes	2	3	no	yes			e2e	1.08	0.74	0.55	1.22		asan,build+unit,ml,tsan			nvidia/tests/e2e/exit_teardown.cu: std::thread	
