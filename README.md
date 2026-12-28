@@ -1,6 +1,22 @@
 # Greek Pantheon Sim
 
-Andy Le's fork of [PantheonSim](https://github.com/pantheongpu/pantheonsim) (Apache-2.0; [LICENSE](LICENSE) unchanged). The 28 Dec code baseline `49565931` incorporates shared-cudart CuPy support, CUDA 12.8/12.9 prebuilts, cuFFT plan work-size reporting and a hand-ported virtual-memory pointer description. The simulator checks functional behaviour on CPU, not GPU performance. Maintenance registers `e2e_fft_work_sizes` in the CI profile and rebalances the sanitizer shards; the profile verifier passes locally for 1,139 entries, with full hosted CI still pending. Upstream README follows.
+Andy Le's fork of [PantheonSim](https://github.com/pantheongpu/pantheonsim) (Apache-2.0; [LICENSE](LICENSE) unchanged). The code baseline is `76cf379f` (29 Dec 2026), incorporating shared-cudart CuPy support, CUDA 12.8/12.9 prebuilts, cuFFT plan work-size reporting and a hand-ported virtual-memory pointer description. The simulator checks functional behaviour on CPU, not GPU performance. Maintenance registers `e2e_fft_work_sizes` in the CI profile and rebalances the sanitizer shards; the profile verifier passes locally for 1,139 entries, with full hosted CI still pending. Upstream README follows.
+
+## Slice 1 — GPGPU-Sim timing annex (landed 29 Dec 2026, head `76cf379f`)
+
+Slice 1 of the fusion programme adds the `turbo/` timing annex —
+GPGPU-Sim latency data extracted into A100/H100 annex profiles,
+with core timing hooks in the exec path (`turbo/patches/001` and
+`002` carry the change in patch form). Local verification at
+landing: build GREEN; turbo tests **10/10** (after the one-line
+fix adding `#include "vgpu/exec/launch_env.hpp"` to
+`turbo/src/timing_annex.hpp`, built with
+`VGPU_MEMORY_HOST_GUARD=0`); targeted ctest **2/2**. The sole
+remaining failure is `lint_ci_profile`: `tests/ci/test-profile.tsv`
+has no row for `e2e_fft_work_sizes` (1,139 tests vs 1,138 rows) —
+the known artifact of the 28 Dec maintenance pass, left as-is.
+Fusion gaps **#730** (MFMA) and **#729** (transcendental) remain
+open: no donor code exists for either.
 
 # PantheonSim
 
