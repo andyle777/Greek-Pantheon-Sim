@@ -1,3 +1,7 @@
+# Greek Pantheon Sim
+
+Andy Le's fork of [PantheonSim](https://github.com/pantheongpu/pantheonsim) (Apache-2.0; [LICENSE](LICENSE) unchanged). The 28 Dec code baseline `49565931` incorporates shared-cudart CuPy support, CUDA 12.8/12.9 prebuilts, cuFFT plan work-size reporting and a hand-ported virtual-memory pointer description. The simulator checks functional behaviour on CPU, not GPU performance. Maintenance registers `e2e_fft_work_sizes` in the CI profile and rebalances the sanitizer shards; the profile verifier passes locally for 1,139 entries, with full hosted CI still pending. Upstream README follows.
+
 # PantheonSim
 
 [![CI](https://github.com/pantheongpu/pantheonsim/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/pantheongpu/pantheonsim/actions/workflows/ci.yml?query=branch%3Amain)
