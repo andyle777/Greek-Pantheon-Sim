@@ -31,8 +31,9 @@ the sense that something specific is still missing, and each entry says what.
 
 - Divergence: min-PC reconvergence (`src/exec/interpreter.cpp`) -- paths at the
   same pc merge and the lowest pc runs next, so bar.sync after a divergent
-  region works (`tests/unit/test_barriers.cpp`). Not full IPDOM: irreducible
-  control flow is not handled, and nothing pins that with a test.
+  region works (`tests/unit/test_barriers.cpp`). Irreducible control flow (a
+  loop with two entries) is pinned by `tests/unit/test_ptx_irreducible.cpp`.
+  Not full IPDOM reconvergence.
 - (cuCtxSetCurrent(NULL) pops the top of the context stack; the card does the same, measured and checked by
   `driver_context_gaps`, so this is not a bug.)
 - Reliability: ECC counts by location, retired pages, remapped rows and PCIe
@@ -268,6 +269,8 @@ health-surface refusals, which are far more numerous than the ones named here.
    means producing exact values for slots with no specification, obtainable
    only from NVIDIA's internal headers or by disassembling their runtime.
    Neither is available to a clean-room project, so this stays where it is.
+   The slot is now identified: table `d4082055`, slot 1, a challenge with a
+   16-byte answer ([dark-api.md](../../nvidia/docs/dark-api.md)).
    Now has two more consumers. Nsight Systems collects through its own bundled
    CUPTI, loaded by absolute path from its install directory. Presenting the
    shim's libcupti at that path (a private mount) loads, and exposes an
@@ -534,8 +537,8 @@ with what `nvidia/src` defines):
   interop family; `cudaMemcpyBatchAsync`; `cudaOccupancyAvailableDynamicSMemPerBlock` (the semantics for
   infeasible requests are unclear); `cudaDeviceGetTexture1DLinearMaxWidth`; `cudaSetValidDevices`.
 - **Cluster occupancy** is answered where the profile has GPC and TPC counts from NVIDIA (derived spread of the SMs over the GPCs, said once on stderr); parts without them are refused by name. Nothing is checked against a card with clusters. See nvidia/docs/clusters.md.
-- **NVML setters**: persistence mode, compute mode, power limit, clock locks, fan control, MIG/GPU-instance
-  and vGPU management, GPM and units are absent, and `nvidia-smi` has no `-pm`, `-pl` or `-c`. Deliberately
+- **NVML setters**: persistence mode, compute mode, power limit, clock locks, fan control and
+  vGPU management, GPM and units are absent (MIG is there for the A100 and the H100 SXM: nvidia/docs/mig.md), and `nvidia-smi` has no `-pm`, `-pl` or `-c`. Deliberately
   not done: an in-process-only setter would make `nvidia-smi -pm 1` look successful while the next process
   shows no change, so persistence across processes needs a design decision first.
 - **PTX**: `multimem` (needs the multicast fabric, which the driver refuses), `sured`, and the `txq` queries other than width, height and depth (a kernel using one for a texture object does not launch on an RTX 3060).

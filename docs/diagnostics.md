@@ -72,6 +72,26 @@ completed `bar.sync` or mbarrier phase ends the epoch, atomics are ordered again
 not reported) and runs without its decoded-instruction tier and shared-memory fast paths while the detector is on. It names the
 kernel, the SASS instruction and both warps, with the same three kinds, `write-read`, `read-write` and `write-write`.
 
+### Global memory, between blocks
+
+`VGPU_RACE` also reports two blocks of one launch touching the same byte of device memory, at least one writing, with nothing
+ordering them. The report names the kernel, the instruction, the address and both blocks. What orders two blocks:
+
+- A device- or system-wide fence (`__threadfence`, `membar.gl`) followed by an atomic or volatile store releases what the block did
+  before the fence; `st.release` and `atom.release` carry their own. An atomic or a volatile or acquire load of the same word, in
+  another block, takes it in. So a flag handshake, a lock and a last-block-does-the-sum counter are silent.
+- A cluster's barrier, in the SASS engine.
+- Atomics and volatile accesses do not conflict with each other; a plain access beside one does.
+- `__threadfence_block` orders nothing across blocks, and a fence alone or an atomic alone does not publish plain stores.
+
+It errs towards silence: the reader needs no fence of its own, a fence by any warp covers its whole block, a store of the bytes
+already there is not reported (unless `VGPU_RACE=2`), and only two readers of a byte are remembered. So a clean run is not a proof.
+
+Not checked: cooperative launches (and clustered ones in the PTX engine), kernels that call `malloc`/`free` or launch kernels, warps
+of one block on global memory, texture and surface accesses, the AMD engine, and anything between launches, streams or the host's
+copies. While it runs, a launch uses one host thread and no fast paths, and the detector remembers at most 8 MiB of device memory
+(words first touched after that are not watched).
+
 ## What compute-sanitizer reports, and what this reports
 
 `e2e_sanitizer_kernels` runs small kernels with one known defect each, on the SASS and the PTX engine, for an sm_86 and an sm_75
@@ -93,7 +113,7 @@ What differs from compute-sanitizer, and is not a defect of either:
 - initcheck (a read of device memory nothing wrote) is not done: the simulator hands out zeroed memory and says nothing.
   `VGPU_STRICT` catches the register version of it. synccheck (a barrier some threads of the block do not reach) is not reported as
   such; a block that cannot finish is the deadlock error.
-- Races are found between warps of a block, on shared memory. Global-memory races are not (`racecheck` does not do them either).
+- Races are found between warps of a block on shared memory, and between blocks on global memory (above; `racecheck` does not do the latter).
 
 Two defects came out of this comparison and are fixed: the SASS engine ran a misaligned global, shared, local or atomic access that a
 card (and the PTX engine) faults on with 716, and ignored `VGPU_RACE` altogether.

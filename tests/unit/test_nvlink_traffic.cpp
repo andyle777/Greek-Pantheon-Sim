@@ -177,8 +177,8 @@ VTEST(the_publisher_counts_a_peer_copy_for_both_devices) {
 
 // The counters changed the segment's layout, so its version is 8, and a reader takes no segment of another version
 // (an older build's, left in the directory, is not read as this layout).
-VTEST(the_segment_version_is_eight_and_another_version_is_refused) {
-  VCHECK_EQ(telemetry::kVersion, 8u);
+VTEST(the_segment_version_is_nine_and_another_version_is_refused) {
+  VCHECK_EQ(telemetry::kVersion, 9u);
   const std::string dir = "/tmp/vgpu-telemetry-test-nvlink-ver-" + std::to_string(getpid()) + ".d";
   VCHECK_EQ(::mkdir(dir.c_str(), 0700), 0);
   const std::string file = dir + "/pub-1-0";

@@ -6,7 +6,6 @@
 e2e_alloca_stack device_allocs=1,device_bytes=256  # the program does not free it before it exits
 e2e_async_host_copies device_allocs=1,device_bytes=4  # the program does not free it before it exits
 e2e_async_host_events_driver device_allocs=1,device_bytes=4,pinned_allocs=1  # the program does not free it before it exits
-e2e_async_launch_events device_allocs=1,device_bytes=4  # the program does not free it before it exits
 e2e_atomic_cas device_allocs=4,device_bytes=28  # the program does not free it before it exits
 e2e_atomic_subnormal device_allocs=4,device_bytes=960  # found by the sweep after #714 and #720; the program does not free it before it exits
 e2e_atomics_threads device_allocs=14,device_bytes=1574384  # the program does not free it before it exits
@@ -94,7 +93,7 @@ e2e_rdc_link device_allocs=7,device_bytes=1048  # the program does not free it b
 e2e_round9_probe device_allocs=18,device_bytes=239008  # the program does not free it before it exits
 e2e_runtime_conformance device_allocs=2,device_bytes=272  # the program does not free it before it exits
 e2e_runtime_memory_gaps device_allocs=1,device_bytes=4  # found by the sweep after #714 and #720; the program does not free it before it exits
-e2e_sanitizer_kernels device_allocs=3,device_bytes=704  # found by the sweep after #714 and #720; the program does not free it before it exits
+e2e_sanitizer_kernels device_allocs=5,device_bytes=720  # a faulted case cannot free its 3 buffers; the other 2 (16 bytes) are the constant banks of k_gwr and k_gatomic_plain, held while their module is loaded
 e2e_sass_archs device_allocs=342,device_bytes=2484744  # found by the sweep after #714 and #720; the program does not free it before it exits
 e2e_sass_fastpath device_allocs=7,device_bytes=8256  # the program does not free it before it exits
 e2e_sass_jit_shard_loops device_allocs=5,device_bytes=163840  # found by the sweep after #714 and #720; the program does not free it before it exits

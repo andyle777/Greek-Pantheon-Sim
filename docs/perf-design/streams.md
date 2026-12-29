@@ -143,6 +143,14 @@ What is not covered, each a reason a launch stays synchronous (`async_launch_eli
   return), so it is not a regression, but it is the next limit to remove: it needs the kernel to run without the API lock, which is the
   audit of item 1 above.
 
+### `VGPU_ASYNC_LAUNCH=late`
+
+The kernel is queued the same way but its worker does not take the API lock until it is released: by a runtime call that uses the
+device or any driver call (`late_start`, which then waits for the worker to have the lock, so the call still comes after the kernel),
+by a wait, by a query that answers not-ready, or after one second. The legacy default stream is eligible too. A copy to pinned
+memory made with an Async call is queued behind the held kernel (#634's path), so it is late as well. Not covered: the driver's own
+launches, and a missing synchronize that only kernel-kernel or kernel-copy overlap would show.
+
 ### The driver API's host functions (pantheonsim #487)
 
 `cuLaunchHostFunc` uses the same lanes: libcuda reaches them by name (`vgpu_async_*_v1` in `runtime_api.cpp`, found with `dlsym` as the

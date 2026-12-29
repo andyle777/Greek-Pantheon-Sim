@@ -78,6 +78,15 @@ count: 1
 # a whole number of at least 0; default: 0
 # scheduler_seed: 1
 
+# Other threads may see a thread's plain global stores late and out of order, as
+# the PTX memory model allows. PTX engine only: set sass: off with it.
+# true or false; default: false
+# weak_memory: true
+
+# Seed for weak_memory: the same seed replays the same run.
+# a whole number of at least 0; default: 0
+# weak_memory_seed: 1
+
 # What is kept of hiprtc's compile results (AMD run-time compilation, done by ROCm's own compiler): disk keeps them in memory and in files for later processes, mem for the process only, off compiles every time.
 # one of: disk, mem, off; default: disk
 # hiprtc_cache: disk

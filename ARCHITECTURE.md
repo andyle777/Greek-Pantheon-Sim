@@ -122,7 +122,8 @@ Divergence: a branch that splits the active mask pushes the not-taken
 `(pc, mask)` onto a per-warp stack and follows the taken side; when a path
 retires (`ret`), the next parked path pops. Reconvergence is min-PC: paths at
 the same pc merge and the lowest pc runs next, so `bar.sync` after a divergent
-region works. Full IPDOM reconvergence and irreducible control flow remain open
+region works. A loop with two entries (irreducible) runs, and the warp is whole
+again after it. Full IPDOM reconvergence remains open
 (docs/accuracy/gap-register.md, "Partially implemented").
 
 The interpreter favours plain, checkable code over speed. Correctness,

@@ -126,6 +126,8 @@ story of each one.
 | `simd` | `auto`, `base`, `avx2`, `avx512` or `off` | `VGPU_SIMD` | `auto` | The vector instruction set the engines use: `auto` is the best the CPU has (the AVX-512 tile kernels and binary64 lane kernel where it has AVX-512 F/BW/DQ/VL and VNNI); `base` and `avx2` cap it; `off` uses scalar code. For ruling them out when a result looks wrong. |
 | `scheduler` | `deterministic`, `random` or `adversarial` | `VGPU_SCHEDULER` | `deterministic` | The warp scheduling order. `random` and `adversarial` find bugs that depend on which warp runs first. PTX engine only, so set `sass: off` with them. |
 | `scheduler_seed` | whole number, 0 or more | `VGPU_SCHEDULER_SEED` | 0 | Seed for `random` and `adversarial`; the same seed replays the same run. |
+| `weak_memory` | `true` or `false` | `VGPU_WEAK_MEMORY` | `false` | Other threads may see a thread's plain global stores late and out of order, as the PTX memory model allows ([below](#weak-memory-ordering)). PTX engine only, so set `sass: off` with it. |
+| `weak_memory_seed` | whole number, 0 or more | `VGPU_WEAK_MEMORY_SEED` | 0 | Seed for `weak_memory`; the same seed replays the same run. |
 | `hiprtc_cache` | `disk`, `mem` or `off` | `VGPU_HIPRTC_CACHE` | `disk` | AMD run-time compilation (hiprtc: VkFFT, CuPy, PyTorch kernels), which ROCm's own compiler does at about 150 ms a kernel. `disk` keeps each result in memory and in a file, so the same kernel is compiled once across processes; `mem` keeps it for the process only; `off` compiles every time. The bytes a program gets are always the ones ROCm's library returned ([cli.md](cli.md), `VGPU_HIPRTC_CACHE`). |
 
 **Checks and output** (see [diagnostics](diagnostics.md))
@@ -133,7 +135,7 @@ story of each one.
 | Key | Accepts | Sets | Default | What it does |
 | --- | --- | --- | --- | --- |
 | `strict` | `true` or `false` | `VGPU_STRICT` | `false` | Refuse undefined behaviour: integer division by zero, storing a register nothing has written. |
-| `race` | `off`, `on` or `all` | `VGPU_RACE` | `off` | Report unordered shared-memory access between warps. `all` also reports stores that change nothing. |
+| `race` | `off`, `on` or `all` | `VGPU_RACE` | `off` | Report unordered shared-memory access between warps, and global-memory access between blocks. `all` also reports stores that change nothing. |
 | `counters` | `true` or `false` | `VGPU_COUNTERS` | `false` | Print exact per-launch performance counters. |
 | `quiet` | `true` or `false` | `VGPU_QUIET` | `false` | Silence every simulator message on stderr, errors included. |
 | `trace` | `true` or `false` | `VGPU_TRACE` | `false` | Log every runtime and driver entry point. |
@@ -234,6 +236,36 @@ sass: off
 scheduler: random
 scheduler_seed: 17
 ```
+
+## Weak memory ordering
+
+**Finding a missing fence.** A kernel that writes data and then raises a flag,
+with no fence between, works here by default because stores land in program
+order. With `weak_memory` they need not:
+
+```yaml
+sass: off
+weak_memory: true
+weak_memory_seed: 3     # try several; a failing one replays
+```
+
+A plain (or relaxed, or volatile) store to global memory waits for up to 32
+warp turns before other warps see it, so two stores can land in either order.
+The writing warp always reads its own stores, and stores to the same bytes stay
+in order. `membar`/`fence`, `bar.sync` and the other barriers, `st.release`,
+`atom.release`/`.acq_rel` and calls make every earlier store of the warp
+visible first; so does any instruction other than arithmetic, branches, plain
+loads and stores, and relaxed atomics. Warps are interleaved at random (seeded
+by `weak_memory_seed`, unless `scheduler` names another order), the whole grid
+runs on one host thread, and everything is visible when the launch ends.
+
+What it does not model, so a kernel that passes may still be wrong on a card:
+loads are never reordered (a missing acquire on the reading side is not found);
+shared memory is ordered as before; a fence or release orders for the whole
+device whatever its scope (`.cta` where `.gl` was needed is not found); atomics
+are visible at once; the SASS engine is not covered (a launch that would use it
+fails). The rules are
+PTX's; the AMD engine is not covered.
 
 ## What `cuda_version`, `driver_version` and `rocm_version` do
 

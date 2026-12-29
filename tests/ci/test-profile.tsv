@@ -132,6 +132,7 @@ e2e_async_host_copies	yes	yes	yes	yes	1	1	no	yes			e2e	1.15	0.95	0.85	2.0		asan,
 e2e_async_host_events	yes	yes	yes	yes	2	3	no	yes			e2e	1.19	0.92	0.83	2.22		asan,build+unit,ml,tsan			nvidia/tests/e2e/async_host_events.cu: std::thread	
 e2e_async_host_events_driver	yes	yes	yes	yes	2	3	no	yes			e2e	1.55	3.58	1.23	2.87		asan,build+unit,ml,tsan			nvidia/tests/e2e/async_host_events_driver.cu: std::thread	
 e2e_async_launch_events	yes	yes	yes	yes	2	2	no	yes			e2e	3.73	92.07	52.24	4.95		asan,build+unit,ml,tsan			nvidia/tests/e2e/async_launch_events.cu: std::thread	
+e2e_async_launch_late	yes	yes	yes	yes	1	3	no	yes			e2e	3.73	92.07	52.24	4.95		asan,build+unit,ml,tsan			nvidia/tests/e2e/async_launch_events.cu: std::thread	
 e2e_async_wait_destroyed_event	yes	no	yes	yes	3	3	no	no			e2e	0.71	7.92	3.13	1.09		asan,build+unit,ml,tsan			3 file(s) read, none starts a thread	
 e2e_atomic_cas	yes	no	yes	yes	1	3	no	no			e2e	0.59	1.11	0.46	0.7		asan,build+unit,ml,tsan			3 file(s) read, none starts a thread	
 e2e_atomic_subnormal	yes	no	yes	yes	2	3	no	no			e2e	1.48	1.26	0.91	1.63		asan,build+unit,ml,tsan			3 file(s) read, none starts a thread	
@@ -591,6 +592,7 @@ lint_version_matrix	no	no	yes	yes		1	yes	no			lint	0.02	0.01	0.01	0.02		asan,bui
 lint_workflow_yaml	no	no	yes	yes		3	yes	no			lint	0.03	0.02	0.01	0.05		asan,build+unit,ml,tsan			pure computation or lint: not looked for	
 lint_workloads_issue	no	no	yes	yes		2	yes	no			lint	0.06	0.03	0.03	0.09		asan,build+unit,ml,tsan			pure computation or lint: not looked for	
 memory_totals	yes	no	yes	yes	2	1	no	no			tool	0.08			0.07		build+unit,ml	asan,tsan		2 file(s) read, none starts a thread	
+mig	yes	no	yes	yes	3	2	no	no			tool	0.33			0.77		build+unit,ml	asan,tsan		3 file(s) read, none starts a thread	
 numerics_tools	yes	no	yes	yes	3	3	no	no			tool	4.76	3.23	3.18	8.48		asan,build+unit,ml,tsan			6 file(s) read, none starts a thread	
 nvml_api	yes	no	yes	yes	3	3	no	no			tool	0.33			0.77		build+unit,ml	asan,tsan		3 file(s) read, none starts a thread	
 nvml_dcgm	yes	no	yes	yes	1	2	no	no			tool	2.1			2.11		build+unit,ml	asan,tsan		3 file(s) read, none starts a thread	
@@ -1027,6 +1029,7 @@ test_ptx_exact_pages0	yes	no	yes	yes	1	2	no	no			unit	0.14	5.85	2.81	0.29		asan,
 test_ptx_forms	yes	no	yes	yes	2	2	no	no			unit	0.01	0.12	0.02	0.01		asan,build+unit,ml,tsan			1 file(s) read, none starts a thread	
 test_ptx_indirect_shared	yes	no	yes	yes	3	1	no	no			unit	0.0	0.09	0.02	0.01		asan,build+unit,ml,tsan			1 file(s) read, none starts a thread	
 test_ptx_int16	yes	no	yes	yes	1	3	no	no			unit	0.09	1.79	0.45	0.23		asan,build+unit,ml,tsan			1 file(s) read, none starts a thread	
+test_ptx_irreducible	yes	no	yes	yes	2	1	no	no			unit	0.01	0.1	0.05	0.01		asan,build+unit,ml,tsan			1 file(s) read, none starts a thread	
 test_ptx_isa95	yes	no	yes	yes	1	3	no	no			unit	0.01	0.09	0.02	0.01		asan,build+unit,ml,tsan			1 file(s) read, none starts a thread	
 test_ptx_issue_batch_2026_11_06	yes	no	yes	yes	2	2	no	no			unit	0.0	0.17	0.03	0.01		asan,build+unit,ml,tsan			1 file(s) read, none starts a thread	
 test_ptx_link	yes	no	yes	yes	3	1	no	no			unit	0.0	0.09	0.02	0.0		asan,build+unit,ml,tsan			3 file(s) read, none starts a thread	
@@ -1128,6 +1131,7 @@ test_unsupported_memo	yes	yes	yes	yes	2	2	no	yes			unit	0.17	7.63	2.27	0.2		asan
 test_video_simd	yes	no	yes	yes	3	3	no	no			unit	0.2	1.54	1.8	0.2		asan,build+unit,ml,tsan			1 file(s) read, none starts a thread	
 test_warp_stride_access	yes	no	yes	yes	2	3	no	no			unit	1.17	3.92	4.19	2.07		asan,build+unit,ml,tsan			1 file(s) read, none starts a thread	
 test_warp_width	yes	no	yes	yes	2	2	no	no			unit	0.01	0.39	0.07	0.01		asan,build+unit,ml,tsan			1 file(s) read, none starts a thread	
+test_weak_memory	yes	no	yes	yes	2	1	no	no			unit	0.1	1.0	0.6	0.1		asan,build+unit,ml,tsan			1 file(s) read, none starts a thread	
 test_wg_collective	yes	no	yes	yes	2	2	no	no			unit	0.15	8.01	1.96	0.16		asan,build+unit,ml,tsan			1 file(s) read, none starts a thread	
 test_wgmma_fast	yes	no	yes	yes	2	2	no	no			unit	0.77	9.71	3.92	0.9		asan,build+unit,ml,tsan			1 file(s) read, none starts a thread	
 test_wgmma_fast_simd_avx2	yes	no	yes	yes	2	3	no	no			unit	0.77	9.76	3.89	0.92		asan,build+unit,ml,tsan			1 file(s) read, none starts a thread	

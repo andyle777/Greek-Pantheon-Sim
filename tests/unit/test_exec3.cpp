@@ -7615,6 +7615,72 @@ VTEST(one_warp_reusing_its_own_shared_words_is_not_a_race) {
   VCHECK_EQ(e.mem.load_scalar(out, 4), uint64_t{12});
 }
 
+// ---- VGPU_RACE on global memory, between blocks ----
+
+// Four blocks of one thread. `body` has the block number in %r1 and a zeroed buffer in %rd2.
+static uint64_t run_global_race_kernel(const std::string& body, const char* mode = "1") {
+  Env e;
+  auto m = ptx::parse(std::string(kHeader) + R"(
+.visible .entry k(.param .u64 out)
+{
+    .reg .pred %p<4>;
+    .reg .b32 %r<12>;
+    .reg .b64 %rd<6>;
+    ld.param.u64 %rd1, [out];
+    cvta.to.global.u64 %rd2, %rd1;
+    mov.u32 %r1, %ctaid.x;
+)" + body + R"(
+    ret;
+}
+)");
+  uint64_t out = e.mem.alloc(64);
+  const uint8_t zero = 0;
+  e.mem.fill(out, &zero, 1, 64);
+  LaunchConfig cfg;
+  cfg.grid = {4, 1, 1};
+  cfg.block = {1, 1, 1};
+  if (mode) setenv("VGPU_RACE", mode, 1);
+  try {
+    exec::launch(m.entries[0], cfg, {arg_u64(out)}, e.mem, e.prof);
+  } catch (...) {
+    unsetenv("VGPU_RACE");
+    throw;
+  }
+  unsetenv("VGPU_RACE");
+  return e.mem.load_scalar(out, 4);
+}
+
+VTEST(blocks_storing_to_one_global_word_are_a_race) {
+  const std::string body = "    st.global.u32 [%rd2], %r1;\n";
+  auto err = VCAPTURE(Error, run_global_race_kernel(body));
+  VCHECK(err.code() == Err::DataRace);
+  VCHECK_CONTAINS(err.what(), "write-write race on global memory");
+  VCHECK(run_global_race_kernel(body, nullptr) <= 3);   // off by default
+}
+
+VTEST(global_atomics_and_equal_stores_from_every_block_are_not_a_race) {
+  VCHECK_EQ(run_global_race_kernel("    red.global.add.u32 [%rd2], 1;\n"), uint64_t{4});
+  VCHECK_EQ(run_global_race_kernel("    st.global.u32 [%rd2], 5;\n"), uint64_t{5});
+}
+
+VTEST(a_global_release_and_acquire_order_two_blocks) {
+  // Block n waits for flag == n, adds to the plain word, and passes the flag on: ordered only by the release and the acquire.
+  const auto body = [](const char* load, const char* store) {
+    return std::string("WAIT:\n    ") + load + " %r2, [%rd2+4];\n" + R"(
+    setp.ne.u32 %p1, %r2, %r1;
+    @%p1 bra WAIT;
+    ld.global.u32 %r3, [%rd2];
+    add.u32 %r3, %r3, 1;
+    st.global.u32 [%rd2], %r3;
+    add.u32 %r4, %r1, 1;
+    )" + store + " [%rd2+4], %r4;\n";
+  };
+  VCHECK_EQ(run_global_race_kernel(body("ld.acquire.gpu.global.u32", "st.release.gpu.global.u32")), uint64_t{4});
+  VCHECK_EQ(run_global_race_kernel(body("ld.volatile.global.u32", "membar.gl;\n    st.volatile.global.u32")), uint64_t{4});
+  auto err = VCAPTURE(Error, run_global_race_kernel(body("ld.volatile.global.u32", "st.volatile.global.u32")));
+  VCHECK(err.code() == Err::DataRace);   // volatile alone orders nothing but the flag itself
+}
+
 // ---- the video instructions, against an RTX 3060 ----
 
 // Each case: the instruction (a in %r1, b in %r2, c in %r3, d in %r4), the

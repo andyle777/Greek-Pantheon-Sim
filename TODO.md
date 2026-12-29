@@ -55,7 +55,7 @@ current sources.)
   memory, nvCOMP Cascaded/Bitcomp/ANS, NVENC beyond H.264/HEVC, ...) is in [gap-register.md](docs/accuracy/gap-register.md), "NVIDIA vendor libraries".
 - Runtime and driver: external memory and semaphore import, cluster occupancy on parts without published GPC counts
   ([gap-register.md](docs/accuracy/gap-register.md), "CUDA runtime and driver").
-- NVML setters (persistence, power limit, clocks, MIG) and NVLink error injection: absent by design until persistence across processes has a
+- NVML setters (persistence, power limit, clocks; MIG mode and instances are there, nvidia/docs/mig.md) and NVLink error injection: absent by design until persistence across processes has a
   design ([gap-register.md](docs/accuracy/gap-register.md), "Found by the rev 5 gap analysis", "Health, RAS and registers").
 - Profiles not verified on a card: `h200`, `b200`, `b300`, `rtx5090` and the other unverified rows of the profile inventory
   ([docs/status.md](docs/status.md), [nvidia/docs/profiles.md](nvidia/docs/profiles.md)).

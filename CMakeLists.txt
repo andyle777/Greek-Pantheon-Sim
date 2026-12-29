@@ -293,6 +293,7 @@ add_library(vgpu STATIC
   src/core/profiling.cpp
   src/core/faults.cpp
   src/core/ras.cpp
+  src/core/mig.cpp
   src/ptx/ast.cpp
   src/ptx/lexer.cpp
   src/ptx/parser.cpp
@@ -1529,6 +1530,8 @@ vgpu_unit_test(test_cvt_spec)
 vgpu_unit_test(test_ptx_mem_runs)
 # The batches of a diverged warp's instructions (one path at a time, while it is the one select_path would pick), against one at a time.
 vgpu_unit_test(test_ptx_paths)
+# Loops with two entries: each lane's values, and a whole warp again after them.
+vgpu_unit_test(test_ptx_irreducible)
 # The PTX interpreter's pool of block states and the launch's one pass over the environment: a block starts from nothing after any other.
 vgpu_unit_test(test_ptx_block_reuse)
 # The host threads that run a grid's blocks, kept between launches: reuse,
@@ -1541,6 +1544,7 @@ vgpu_unit_test(test_leak_check)
 # Device memory is madvised for huge pages, and making a device fixes glibc's heap thresholds (#551).
 vgpu_unit_test(test_host_heap)
 vgpu_unit_test(test_sched)
+vgpu_unit_test(test_weak_memory)
 # The SASS executor's atomics (vgpu/exec/sass_atomics.hpp), and its lane-state helpers and shuffle shapes (vgpu/exec/sass_lanes.hpp,
 # src/sass/tier.hpp), against the lane-by-lane code they replaced.
 vgpu_unit_test(test_sass_atomics)
@@ -3059,6 +3063,10 @@ set_tests_properties(test_matrix_exit PROPERTIES DEPENDS vgpu_cli
   ENVIRONMENT "VGPU_BUILD_DIR=${CMAKE_BINARY_DIR}" TIMEOUT 300)
 add_test(NAME check_exit COMMAND ${CMAKE_SOURCE_DIR}/nvidia/tests/e2e/run_check.sh)
 set_tests_properties(check_exit PROPERTIES DEPENDS vgpu_cli
+  ENVIRONMENT "VGPU_BUILD_DIR=${CMAKE_BINARY_DIR}" TIMEOUT 300)
+# MIG: the nvidia-smi and NVML forms, and CUDA on a MIG device.
+add_test(NAME mig COMMAND ${CMAKE_SOURCE_DIR}/nvidia/tests/e2e/run_mig.sh)
+set_tests_properties(mig PROPERTIES DEPENDS vgpu_cli
   ENVIRONMENT "VGPU_BUILD_DIR=${CMAKE_BINARY_DIR}" TIMEOUT 300)
 add_test(NAME nvml_api COMMAND ${CMAKE_SOURCE_DIR}/nvidia/tests/e2e/run_nvml_api.sh)
 set_tests_properties(nvml_api PROPERTIES ENVIRONMENT "VGPU_BUILD_DIR=${CMAKE_BINARY_DIR}" TIMEOUT 120)
@@ -5714,6 +5722,12 @@ set_tests_properties(e2e_async_host_copies PROPERTIES
 # A kernel launch returns before the kernel finishes; events and streams behind it are not ready until it has run (#523).
 add_test(NAME e2e_async_launch_events COMMAND ${CMAKE_SOURCE_DIR}/nvidia/tests/e2e/run_async_launch_events.sh)
 set_tests_properties(e2e_async_launch_events PROPERTIES
+  ENVIRONMENT "VGPU_BUILD_DIR=${CMAKE_BINARY_DIR}"
+  SKIP_REGULAR_EXPRESSION "^SKIP:"
+  TIMEOUT 600)
+# VGPU_ASYNC_LAUNCH=late holds a kernel until something needs it, so a missing synchronize shows.
+add_test(NAME e2e_async_launch_late COMMAND ${CMAKE_SOURCE_DIR}/nvidia/tests/e2e/run_async_launch_late.sh)
+set_tests_properties(e2e_async_launch_late PROPERTIES
   ENVIRONMENT "VGPU_BUILD_DIR=${CMAKE_BINARY_DIR}"
   SKIP_REGULAR_EXPRESSION "^SKIP:"
   TIMEOUT 600)

@@ -21,6 +21,7 @@ One line per document. User guides are in this folder; documents for contributor
 * [machine-simulator.md](machine-simulator.md): `vgpu shell`, the simulated machine.
 * [diagnostics.md](diagnostics.md): counters, race detector, strict mode, errors.
 * [telemetry.md](telemetry.md): device discovery, NVML, nvidia-smi, rocm-smi, fault injection.
+* [MIG](../nvidia/docs/mig.md): partitioning the A100 and H100, `nvidia-smi mig`, CUDA on a MIG device.
 * [registers.md](registers.md): the PCI and MMIO register model.
 * [cooperative.md](cooperative.md): cooperative launch and the grid barrier.
 * [matrix-numerics.md](matrix-numerics.md): which sum each profile's tensor core or matrix core makes, and whether that is measured on a card, published, or unmeasured.
