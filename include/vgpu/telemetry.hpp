@@ -36,18 +36,20 @@
 namespace vgpu::telemetry {
 
 inline constexpr uint32_t kMagic = 0x56475054;  // "VGPT"
-inline constexpr uint32_t kVersion = 8;  // 2: reliability and link; 3: clock-event reasons;
+inline constexpr uint32_t kVersion = 9;  // 2: reliability and link; 3: clock-event reasons;
                                          // 4: the link's maximum apart from its current state;
                                          // 5: NVLink generation and link count;
                                          // 6: the framebuffer the driver keeps for itself;
                                          // 7: whether two of these devices have a peer path;
-                                         // 8: the bytes of peer copies between each pair (NVLink traffic, #787)
+                                         // 8: the bytes of peer copies between each pair (NVLink traffic, #787);
+                                         // 9: the MIG instance a process runs on
 inline constexpr int kMaxDevices = 16;
 inline constexpr int kMaxProcs = 8;
 
 struct ProcSample {
   uint32_t pid;
   uint64_t used_bytes;
+  uint32_t mig_gi, mig_ci;  // the MIG instance it runs on, each plus 1; 0 without MIG
   char name[64];
 };
 
@@ -62,6 +64,7 @@ struct DeviceSample {
   uint32_t pci_subsystem_id;
   int32_t cc_major, cc_minor;
   uint32_t multiprocessors;
+  uint32_t mig_gi, mig_ci;     // of the publishing process, as in ProcSample
 
   uint64_t vram_total_bytes;   // REAL
   uint64_t vram_used_bytes;    // REAL

@@ -4147,7 +4147,7 @@ void Runner::exec_mem(Block& blk, Warp& w, const Instr& ins, Mask ex) {
           }
         }
         // Memory the host maps takes the CPU's atomic in the loop below, before any lock is taken here.
-        if (ok && !exec::sassatom::batchable(mem_, uaddr, nu)) ok = false;
+        if (ok && (race_ || !exec::sassatom::batchable(mem_, uaddr, nu))) ok = false;
         if (ok) {
           fetch(ins.src[1], is64, v);
           if (cas) fetch(ins.src[2], is64, swp);
@@ -4158,7 +4158,7 @@ void Runner::exec_mem(Block& blk, Warp& w, const Instr& ins, Mask ex) {
           // the line. Each word's lanes still apply one after another in lane order, in one swap (a retry runs them again from the
           // new value), so the old values and the final word are what the locked form gives. It declines, having done nothing, wherever
           // the locked form below could differ (a fault armed, an unaligned or out-of-allocation word).
-          if (ins.f[0] <= 8 && atomics_lock_free(env_.threads)) {
+          if (ins.f[0] <= 8 && !race_ && atomics_lock_free(env_.threads)) {
             uint32_t lane_mask[32];
             if (nu == 1) {
               lane_mask[0] = ex;
@@ -4257,7 +4257,7 @@ void Runner::exec_mem(Block& blk, Warp& w, const Instr& ins, Mask ex) {
         const auto compute = [&](const uint64_t old) -> uint64_t { return apply(l, old, v, swap); };
         // The same compare-and-swap on the word as the warp's batch above makes, so a lane here and a warp there never meet on one
         // word under different locks; it declines (nothing done) wherever the locked form below could differ.
-        if (sp == Space::Global && atomics_lock_free(env_.threads)) {
+        if (sp == Space::Global && !race_ && atomics_lock_free(env_.threads)) {
           uint64_t found = 0;
           bool changed_here = false;
           if (mem_.atomic_rmw(addr, n, [&](uint64_t old) -> uint64_t {
@@ -4284,6 +4284,12 @@ void Runner::exec_mem(Block& blk, Warp& w, const Instr& ins, Mask ex) {
         uint8_t* host = sp == Space::Global && addr % n == 0 ? mem_.host_address(addr, n) : nullptr;
         if (host && reinterpret_cast<uintptr_t>(host) % n == 0) {
           old = exec::host_atomic_rmw(host, n, compute);
+          if (global_races_) [[unlikely]] {
+            g_race_atomic = true;
+            race_global(blk, w, l, addr, n, false, nullptr);
+            race_global(blk, w, l, addr, n, true, &old);
+            g_race_atomic = false;
+          }
         } else {
           g_race_atomic = true;   // (VGPU_RACE: one atomic, not a load and a store)
           mem_read(blk, w, l, sp, addr, &old, n);
@@ -5711,7 +5717,11 @@ bool Runner::exec_control(Block& blk, Warp& w, const Instr& ins, Mask ex, Mask g
         });
       }
       return false;
-    case Op::NOP: case Op::DEPBAR: case Op::MEMBAR: case Op::ERRBAR:
+    case Op::MEMBAR:
+      // A fence of GPU or system scope (f[0]; __threadfence_block's is CTA) is what another block can be ordered by.
+      if (global_races_ && ins.f[0] >= 2) [[unlikely]] global_races_->fence(linear_id(blk));
+      return false;
+    case Op::NOP: case Op::DEPBAR: case Op::ERRBAR:
     case Op::ENDCOLLECTIVE:
       return false;
     case Op::NANOSLEEP:   // a thread that sleeps lets the others go first, as a YIELD does: a spin-wait with a back-off is no different
@@ -6812,6 +6822,11 @@ void Runner::cluster_barrier_check(Block& blk) {
   ++cl.phase;
   if (race_)
     for (Block* b : cl.blocks) ++b->race_epoch;
+  if (global_races_) {
+    std::vector<uint32_t> ids;
+    for (const Block* b : cl.blocks) ids.push_back(linear_id(*b));
+    global_races_->barrier(ids);
+  }
   for (Block* b : cl.blocks)
     for (Warp& w : b->warps) {
       w.cga_arrived = 0;
@@ -7041,7 +7056,7 @@ void Runner::exec_tma(Block& blk, Warp& w, const Instr& ins, Mask ex) {
     std::memcpy(&b, src, es);
     uint64_t found = 0;
     const auto step = [&](uint64_t o) { return exec::reduce_value(op, ty, o, b); };
-    if (atomics_lock_free(env_.threads) && (es == 2 ? exec::atomic_rmw16(mem_, a, step, &found) : mem_.atomic_rmw(a, es, step, &found, true))) {   // (as the warp's atomics: the CPU's swap)
+    if (!race_ && atomics_lock_free(env_.threads) && (es == 2 ? exec::atomic_rmw16(mem_, a, step, &found) : mem_.atomic_rmw(a, es, step, &found, true))) {   // (as the warp's atomics: the CPU's swap)
       ++blk.st.atomics;
       blk.st.atomic_bytes += es;
       return;

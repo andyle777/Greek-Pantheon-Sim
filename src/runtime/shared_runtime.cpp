@@ -12,6 +12,7 @@
 // instead (owner(), below).
 #include <dlfcn.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
@@ -64,7 +65,19 @@ extern "C" __attribute__((visibility("default"))) vgpu::runtime::Runtime* vgpu_s
     // telemetry, still list them all, as on a real host.
     const vgpu::runtime::VisibleDevices shown = vgpu::runtime::cuda_visible_devices(
         profile, count, std::getenv("CUDA_VISIBLE_DEVICES"), std::getenv("CUDA_DEVICE_ORDER"));
-    if (shown.error == 0) {
+    if (shown.error == 0 && shown.mig) {
+      // The program's device is the slice; the machine is still the whole cards.
+      const vgpu::mig::MigDevice& m = *shown.mig;
+      vgpu::DeviceProfile slice = profile;
+      slice.vram_bytes = std::min<uint64_t>(slice.vram_bytes, m.memory_bytes);
+      slice.limits.multiprocessors = m.sms;
+      slice.layout.tpcs = std::min(slice.layout.tpcs, m.sms / std::max(1u, slice.layout.sms_per_tpc));
+      slice.layout.gpcs = std::min(slice.layout.gpcs, m.ci_slices);
+      slice.model += " MIG " + m.name;
+      slice.mig_uuid = m.uuid;
+      rt.reset(new vgpu::runtime::Runtime(profile, 1, shown.physical, count, &slice));
+      rt->set_mig_instance(shown.physical.front(), m.gi, m.ci);
+    } else if (shown.error == 0) {
       rt.reset(new vgpu::runtime::Runtime(profile, static_cast<int>(shown.physical.size()), shown.physical, count));
     } else {
       rt.reset(new vgpu::runtime::Runtime(profile, 1, std::vector<int>{0}, count));

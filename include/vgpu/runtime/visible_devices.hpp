@@ -20,12 +20,20 @@
 //   other value is cudaErrorInvalidDevice. The simulated devices of a machine
 //   are identical, so the two orders agree.
 //
+// With MIG enabled on a GPU (vgpu/mig.hpp), as NVIDIA's MIG user guide says
+// (documented, not measured): an element may be a MIG device's UUID
+// ("MIG-...", or a unique prefix), a GPU named that has MIG enabled stands for
+// its first MIG device, and a program that is shown any MIG device sees only
+// the first one. A MIG-enabled GPU without compute instances is not shown.
+//
 // Every CUDA call of a program with no device shown answers
 // cudaErrorNoDevice (100), and cuInit does; with an invalid list, 101.
 #pragma once
 
+#include <optional>
 #include <vector>
 
+#include "vgpu/mig.hpp"
 #include "vgpu/profile.hpp"
 
 namespace vgpu::runtime {
@@ -36,6 +44,8 @@ struct VisibleDevices {
   // 0, or the CUDA error number every call answers (100: no device,
   // 101: invalid device).
   int error = 0;
+  // The MIG device shown, when it is one: the only device, on physical[0].
+  std::optional<mig::MigDevice> mig;
 };
 
 // `machine` is how many devices the machine has; `visible` and `order` are

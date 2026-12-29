@@ -456,9 +456,12 @@ bool read_snapshot(Shared* out, const std::string& dir) {
         ProcSample& ps = agg.procs[agg.proc_count++];
         ps.pid = p.writer_pid;
         ps.used_bytes = s.vram_used_bytes;
+        ps.mig_gi = s.mig_gi;
+        ps.mig_ci = s.mig_ci;
         process_name(p.writer_pid, ps.name, sizeof ps.name);
       }
     }
+    agg.mig_gi = agg.mig_ci = 0;
     agg.utilization_gpu = util;
     agg.utilization_mem = mem_util;
     if (agg.vram_used_bytes > agg.vram_total_bytes) agg.vram_used_bytes = agg.vram_total_bytes;

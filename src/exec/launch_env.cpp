@@ -71,6 +71,10 @@ LaunchEnv read_launch_env() {
         break;
       case 'L': take(e.lockstep, is(s, "LOCKSTEP")); break;
       case 'P': take(e.ptx_exact, is(s, "PTX_EXACT")); break;
+      case 'W':
+        take(e.weak_memory, is(s, "WEAK_MEMORY"));
+        take(e.weak_memory_seed, is(s, "WEAK_MEMORY_SEED"));
+        break;
       default: break;
     }
   }
@@ -95,6 +99,8 @@ LaunchEnv read_launch_env() {
   e.max_steps = std::getenv("VGPU_MAX_STEPS");
   e.scheduler = std::getenv("VGPU_SCHEDULER");
   e.scheduler_seed = std::getenv("VGPU_SCHEDULER_SEED");
+  e.weak_memory = std::getenv("VGPU_WEAK_MEMORY");
+  e.weak_memory_seed = std::getenv("VGPU_WEAK_MEMORY_SEED");
   e.fail_alloc = std::getenv("VGPU_FAIL_ALLOC");
   e.fail_launch = std::getenv("VGPU_FAIL_LAUNCH");
   e.fail_memcpy = std::getenv("VGPU_FAIL_MEMCPY");

@@ -4554,9 +4554,10 @@ class Parser {
       bool have_ty = false;
       bool packed_half = false, b128 = false;
       uint8_t vec = 1;
-      bool explicit_global = false;
+      bool explicit_global = false, release = false;
       for (size_t i = 1; i < parts.size(); ++i) {
         const std::string& p = parts[i];
+        if (p == "release" || p == "acq_rel") release = true;
         if (p == "v2") vec = 2;
         else if (p == "v4") vec = 4;
         else if (p == "v8") vec = 8;
@@ -4645,6 +4646,7 @@ class Parser {
       op.ty = ty;
       op.space = space;
       op.discards_result = discards;
+      op.release = release;
       op.packed_half = packed_half;
       op.b128 = b128;
       op.vec = vec;

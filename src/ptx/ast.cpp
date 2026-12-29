@@ -1,5 +1,6 @@
 #include "vgpu/ptx/ast.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <vector>
 #include <mutex>
@@ -75,6 +76,103 @@ static bool micro_source(const Operand& o, uint32_t& value, bool& imm) {
   return false;
 }
 
+// An order for a graph with a loop that has two or more entries (irreducible), where a depth-first order depends on which entry
+// the walk happens to reach first and can put the code after the loop ahead of part of it. The strongly connected components are
+// laid out in topological order, so everything in a loop comes before everything after it; inside one, its lowest entry comes
+// first and the rest is ordered the same way without it (Bourdoncle's weak topological order). Returns the reachable pcs in that
+// order, or nothing when every loop has one entry.
+template <class Succs>
+static std::vector<uint32_t> irreducible_order(size_t n, const std::vector<uint8_t>& reachable, const Succs& succs) {
+  std::vector<std::vector<uint32_t>> preds(n);
+  std::vector<uint32_t> all;
+  for (size_t pc = 0; pc < n; ++pc) {
+    if (!reachable[pc]) continue;
+    all.push_back(static_cast<uint32_t>(pc));
+    size_t to[2];
+    for (size_t i = 0, k = succs(pc, to); i < k; ++i)
+      if (to[i] < n) preds[to[i]].push_back(static_cast<uint32_t>(pc));
+  }
+  std::vector<uint32_t> out;
+  bool irreducible = false;
+  // Node sets still to lay out, the next one last.
+  std::vector<std::vector<uint32_t>> todo{std::move(all)};
+  std::vector<uint32_t> set_of(n, 0), comp_of(n, 0), index(n, 0), low(n, 0);
+  uint32_t set_id = 0, comp_id = 0;
+  struct Item { uint32_t pc; size_t succ[2]; size_t count, next; };
+  while (!todo.empty()) {
+    const std::vector<uint32_t> nodes = std::move(todo.back());
+    todo.pop_back();
+    if (nodes.size() == 1) {
+      out.push_back(nodes[0]);
+      continue;
+    }
+    ++set_id;
+    for (uint32_t pc : nodes) set_of[pc] = set_id, index[pc] = 0;
+    // Tarjan over the edges inside the set; it finds the components last one first.
+    std::vector<Item> walk;
+    std::vector<uint32_t> open;
+    std::vector<std::vector<uint32_t>> comps;
+    uint32_t counter = 0;
+    const auto push = [&](uint32_t pc) {
+      Item it{pc, {0, 0}, 0, 0};
+      it.count = succs(pc, it.succ);
+      index[pc] = low[pc] = ++counter;
+      open.push_back(pc);
+      comp_of[pc] = 0;
+      walk.push_back(it);
+    };
+    for (uint32_t root : nodes) {
+      if (index[root]) continue;
+      push(root);
+      while (!walk.empty()) {
+        Item& it = walk.back();
+        if (it.next < it.count) {
+          const size_t to = it.succ[it.next++];
+          if (to >= n || set_of[to] != set_id) continue;
+          if (!index[to]) push(static_cast<uint32_t>(to));
+          else if (!comp_of[to]) low[it.pc] = std::min(low[it.pc], index[to]);
+          continue;
+        }
+        const uint32_t pc = it.pc;
+        walk.pop_back();
+        if (!walk.empty()) low[walk.back().pc] = std::min(low[walk.back().pc], low[pc]);
+        if (low[pc] != index[pc]) continue;
+        comps.emplace_back();
+        ++comp_id;
+        for (uint32_t got = n; got != pc;) {
+          got = open.back();
+          open.pop_back();
+          comp_of[got] = comp_id;
+          comps.back().push_back(got);
+        }
+      }
+    }
+    // Pushed last one first, so the first component is laid out first.
+    for (auto& comp : comps) {
+      if (comp.size() == 1) {
+        todo.push_back(std::move(comp));
+        continue;
+      }
+      const uint32_t id = comp_of[comp[0]];
+      uint32_t head = static_cast<uint32_t>(n), entries = 0;
+      for (uint32_t pc : comp) {
+        bool entry = pc == 0;
+        for (uint32_t from : preds[pc]) entry = entry || set_of[from] != set_id || comp_of[from] != id;
+        if (entry) ++entries, head = std::min(head, pc);
+      }
+      if (entries > 1) irreducible = true;
+      std::vector<uint32_t> rest;
+      for (uint32_t pc : comp)
+        if (pc != head) rest.push_back(pc);
+      std::sort(rest.begin(), rest.end());
+      todo.push_back(std::move(rest));
+      todo.push_back({head});
+    }
+  }
+  if (!irreducible) out.clear();
+  return out;
+}
+
 void build_order(EntryFn& fn) {
   const size_t n = fn.body.size();
   fn.order.clear();
@@ -122,7 +220,9 @@ void build_order(EntryFn& fn) {
   }
   if (ordered) return;
   fn.order.assign(n, 0);
-  for (size_t i = 0; i < post.size(); ++i) fn.order[post[i]] = static_cast<uint32_t>(post.size() - 1 - i);
+  const std::vector<uint32_t> weak = irreducible_order(n, state, succs);
+  for (size_t i = 0; i < weak.size(); ++i) fn.order[weak[i]] = static_cast<uint32_t>(i);
+  for (size_t i = 0; weak.empty() && i < post.size(); ++i) fn.order[post[i]] = static_cast<uint32_t>(post.size() - 1 - i);
   for (size_t pc = 0; pc < n; ++pc)
     if (state[pc] == 0) fn.order[pc] = static_cast<uint32_t>(post.size() + pc);   // never reached from the entry
 }

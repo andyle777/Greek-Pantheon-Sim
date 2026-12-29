@@ -387,6 +387,8 @@ struct DeviceProfile {
   // "gfx942:sramecc+:xnack-". A library that ships code for each setting of a
   // feature picks by it. The bare target where a profile does not say.
   std::string gcn_arch_full;
+  // Set on the profile of a MIG device a program is shown: its "MIG-..." UUID.
+  std::string mig_uuid;
   int cc_major = 0;          // compute capability (NVIDIA) / ISA generation
   int cc_minor = 0;
   uint32_t warp_size = 0;

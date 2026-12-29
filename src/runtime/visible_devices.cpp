@@ -36,8 +36,29 @@ VisibleDevices cuda_visible_devices(const DeviceProfile& profile, int machine, c
     out.error = kNoDevice;
     return out;
   }
+  // Each GPU's UUID, whether MIG is on, and its MIG devices.
+  std::vector<std::string> uuids;
+  std::vector<bool> partitioned;
+  std::vector<std::vector<mig::MigDevice>> instances;
+  for (int i = 0; i < machine; ++i) {
+    telemetry::DeviceSample d{};
+    telemetry::describe_device(profile, i, &d);
+    uuids.push_back(lowered(d.uuid));
+    const bool on = !mig::profiles(profile.id).empty() && mig::load(d.uuid).enabled;
+    partitioned.push_back(on);
+    instances.push_back(on ? mig::devices(profile.id, d.uuid) : std::vector<mig::MigDevice>{});
+  }
+  // A MIG device, if one is among those selected, is all the program sees.
+  const auto use = [&](int gpu, const mig::MigDevice& m) {
+    out.physical = {gpu};
+    out.mig = m;
+  };
   const auto all = [&] {
-    for (int i = 0; i < machine; ++i) out.physical.push_back(i);
+    for (int i = 0; i < machine; ++i)
+      if (!instances[static_cast<size_t>(i)].empty()) return use(i, instances[static_cast<size_t>(i)].front());
+    for (int i = 0; i < machine; ++i)
+      if (!partitioned[static_cast<size_t>(i)]) out.physical.push_back(i);
+    if (out.physical.empty()) out.error = kNoDevice;
   };
   if (order && *order && std::strcmp(order, "FASTEST_FIRST") != 0 && std::strcmp(order, "PCI_BUS_ID") != 0) {
     out.error = kInvalidDevice;
@@ -46,13 +67,6 @@ VisibleDevices cuda_visible_devices(const DeviceProfile& profile, int machine, c
   if (!visible) {
     all();
     return out;
-  }
-  // The UUIDs the devices have, as NVML prints them.
-  std::vector<std::string> uuids;
-  for (int i = 0; i < machine; ++i) {
-    telemetry::DeviceSample d{};
-    telemetry::describe_device(profile, i, &d);
-    uuids.push_back(lowered(d.uuid));
   }
   // A list names its devices all by index or all by UUID: the first element
   // says which, and one of the other kind ends the list. A device named twice
@@ -69,6 +83,19 @@ VisibleDevices cuda_visible_devices(const DeviceProfile& profile, int machine, c
     at = more ? comma + 1 : list.size();
     int device = -1;
     Kind kind = kIndex;
+    if (lowered(element).rfind("mig-", 0) == 0) {
+      const std::string want = lowered(element);
+      const mig::MigDevice* found = nullptr;
+      int gpu = -1, matches = 0;
+      for (int i = 0; i < machine; ++i)
+        for (const mig::MigDevice& m : instances[static_cast<size_t>(i)])
+          if (lowered(m.uuid).rfind(want, 0) == 0) found = &m, gpu = i, ++matches;
+      if (matches != 1 || list_kind == kIndex) break;
+      list_kind = kUuid;
+      if (!out.mig) out.mig = *found, device = gpu;
+      if (device >= 0) use(device, *out.mig);
+      continue;
+    }
     if (lowered(element).rfind("gpu-", 0) == 0) {
       kind = kUuid;
       const std::string want = lowered(element);
@@ -90,7 +117,11 @@ VisibleDevices cuda_visible_devices(const DeviceProfile& profile, int machine, c
       return out;
     }
     named[static_cast<size_t>(device)] = true;
-    out.physical.push_back(device);
+    if (out.mig) continue;
+    if (!instances[static_cast<size_t>(device)].empty())
+      use(device, instances[static_cast<size_t>(device)].front());
+    else if (!partitioned[static_cast<size_t>(device)])
+      out.physical.push_back(device);
   }
   if (out.physical.empty()) out.error = kNoDevice;
   return out;

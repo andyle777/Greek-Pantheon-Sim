@@ -27,6 +27,8 @@ struct LaunchEnv {
   const char* max_steps = nullptr;    // VGPU_MAX_STEPS
   const char* scheduler = nullptr;    // VGPU_SCHEDULER
   const char* scheduler_seed = nullptr;   // VGPU_SCHEDULER_SEED
+  const char* weak_memory = nullptr;   // VGPU_WEAK_MEMORY
+  const char* weak_memory_seed = nullptr;   // VGPU_WEAK_MEMORY_SEED
   const char* fail_alloc = nullptr;   // VGPU_FAIL_ALLOC
   const char* fail_launch = nullptr;  // VGPU_FAIL_LAUNCH
   const char* fail_memcpy = nullptr;  // VGPU_FAIL_MEMCPY

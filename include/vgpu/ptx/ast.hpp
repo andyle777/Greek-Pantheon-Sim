@@ -1072,6 +1072,7 @@ struct OpNotPred { Reg dst; Reg src; bool src_neg = false; };
 struct OpAtom {
   AtomOp op = AtomOp::Add; Space space = Space::Generic; Type ty; Reg dst; Addr addr; Operand b; Operand c;
   bool discards_result = false; bool packed_half = false;
+  bool release = false;   // .release or .acq_rel: earlier writes are ordered before it (VGPU_WEAK_MEMORY)
   // .b128 (sm_90, exch and cas only): each 128-bit operand is a .b128
   // register's two 64-bit halves -- dst/b/c the low ones, these the high.
   bool b128 = false;
@@ -1565,7 +1566,8 @@ struct EntryFn {
   std::vector<uint64_t> micro_consts;
   // The order paths of a diverged warp run in, when the body's own order is not one that works: lowest pc first only reconverges a warp if
   // every forward branch goes to a higher pc, and a compiler may put a block that the loop's latch jumps to before the loop (LLVM's NVPTX
-  // does). Then order[pc] is pc's place in a reverse post-order of the control-flow graph, without the back edges. Empty when the body is
+  // does). Then order[pc] is pc's place in a reverse post-order of the control-flow graph, without the back edges, or, when a loop has two
+  // entries, in the graph's weak topological order (see build_order). Empty when the body is
   // already in such an order, which is the usual case.
   std::vector<uint32_t> order;
   std::map<std::string, Type> reg_decls;      // declared virtual registers

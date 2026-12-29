@@ -14,6 +14,7 @@ asm(".pushsection .text,\"ax\",@progbits\n.p2align 12\n.popsection");
 //
 // Every instruction completes before the next: the control bits' stall counts
 // and scoreboards are timing, which VirtualGPU does not model.
+#include "vgpu/exec/global_race.hpp"
 #include "vgpu/clock_model.hpp"
 #include "vgpu/exec/devrt.hpp"
 #include "vgpu/exec/host_fp.hpp"
@@ -781,6 +782,7 @@ class Runner {
     race_ = env_.race && (env_.race[0] == '1' || env_.race[0] == '2');
     race_strict_ = race_ && env_.race[0] == '2';
     race_continue_ = env_.race_continue && env_.race_continue[0] == '1';
+    if (race_) fast_ = false;   // (every access goes through mem_read / mem_write, where the detector looks)
     vgpu::exec::tc86::refresh_exact(env_.tc_exact);   // VGPU_TC_EXACT=0: the earlier sequential tensor sums
     vgpu::mufu::refresh(env_.mufu_exact);             // VGPU_MUFU_EXACT=0: MUFU at the host's precision, as before the card's unit was modelled
     if (tier::requested()) {
@@ -979,6 +981,11 @@ class Runner {
   bool race_ = false, race_strict_ = false, race_continue_ = false;
   void race_note(Block& blk, Warp& w, unsigned lane, uint64_t off, uint32_t n, bool is_write, const void* data);
   void race_report(const Warp& w, unsigned lane, const char* what, uint64_t word, uint32_t other_warp, uint32_t n);
+  void race_emit(const Warp& w, unsigned lane, const char* what, const std::string& msg);
+  // VGPU_RACE on global memory, between blocks (vgpu/exec/global_race.hpp); null when off.
+  std::unique_ptr<exec::GlobalRaces> global_races_;
+  uint32_t linear_id(const Block& blk) const { return blk.ctaid[0] + cfg_.grid[0] * (blk.ctaid[1] + cfg_.grid[1] * blk.ctaid[2]); }
+  void race_global(const Block& blk, const Warp& w, unsigned lane, uint64_t a, uint32_t n, bool is_write, const void* data);
   exec::LaunchEnv env_;   // the launch's environment variables, read once at its start
   bool fast_ = true;   // VGPU_FASTPATH, sampled at launch
   bool fastcount_ = exec::memcount::fast();   // VGPU_FASTCOUNT, sampled at launch (the tier asks it for every global access: the function-static answer is two loads through the GOT)
@@ -1443,6 +1450,7 @@ void Runner::mem_read(Block& blk, Warp& w, unsigned lane, Space s, uint64_t a, v
       } else {
         mem_.read(a, out, n);
       }
+      if (global_races_) [[unlikely]] race_global(blk, w, lane, a, n, false, nullptr);
       return;
     case Space::Param:
       if (a + n > bank0_.size())
@@ -1472,6 +1480,7 @@ void Runner::mem_write(Block& blk, Warp& w, unsigned lane, Space s, uint64_t a, 
       std::memcpy(&w.local[lane * w.local_size + a], in, n);
       return;
     case Space::Global:
+      if (global_races_) [[unlikely]] race_global(blk, w, lane, a, n, true, in);
       if (n <= 8 && (a % n) == 0) {
         uint64_t v = 0;
         std::memcpy(&v, in, n);
@@ -1504,6 +1513,46 @@ void Runner::race_report(const Warp& w, unsigned lane, const char* what, uint64_
                           " both reach it with no bar.sync between them, so which one wins is not "
                           "something the program decided. Hardware usually hides this because warps "
                           "advance together; it is a real race either way";
+  race_emit(w, lane, what, msg);
+}
+
+void Runner::race_global(const Block& blk, const Warp& w, unsigned lane, uint64_t a, uint32_t n, bool is_write, const void* data) {
+  const Instr* ins = g_race_ins;
+  bool strong = false;   // a volatile, acquire or release access
+  if (ins)
+    for (const std::string& m : ins->mods) strong = strong || m == "STRONG";
+  const bool sync = g_race_atomic || strong;
+  bool silent = false;
+  if (!sync && is_write && !race_strict_ && n <= 32) {
+    uint8_t old[32];
+    try {
+      mem_.read(a, old, n);
+      silent = std::memcmp(old, data, n) == 0;
+    } catch (const Error&) {   // (the store itself reports a bad address)
+      return;
+    }
+  }
+  exec::GlobalRaces::Conflict c;
+  if (!global_races_->access(linear_id(blk), a, n, is_write, sync, silent, &c)) return;
+  const auto block = [&](uint32_t id) {
+    return "(" + std::to_string(id % cfg_.grid[0]) + "," + std::to_string(id / cfg_.grid[0] % cfg_.grid[1]) + "," +
+           std::to_string(id / cfg_.grid[0] / cfg_.grid[1]) + ")";
+  };
+  char at[64];
+  std::snprintf(at, sizeof at, " on global memory at 0x%llx: ", static_cast<unsigned long long>(c.address));
+  std::string msg = "SASS kernel " + k_.name + ", block " + block(linear_id(blk)) + " warp " + std::to_string(w.index) + " lane " +
+                    std::to_string(lane);
+  if (ins) {
+    char pc[48];
+    std::snprintf(pc, sizeof pc, ", at 0x%llx (", static_cast<unsigned long long>(ins->pc));
+    msg += pc + to_text(*ins) + ")";
+  }
+  msg += std::string(": ") + c.what + at + "block " + block(linear_id(blk)) + " and block " + block(c.other) +
+         " both reach it, and no fence with an atomic or volatile access orders one before the other";
+  race_emit(w, lane, c.what, msg);
+}
+
+void Runner::race_emit(const Warp& w, unsigned lane, const char* what, const std::string& msg) {
   if (!race_continue_) throw Error(Err::DataRace, msg);
   // VGPU_RACE_CONTINUE: once per place and kind, 50 at most, and the launch goes on.
   static std::mutex m;
@@ -1774,6 +1823,16 @@ exec::LaunchStats Runner::run() {
       // may use the host threads too; a kernel that takes locks keeps it on one thread, in a fixed order (exec/lockstep.hpp).
       loads_only = exec::lockstep_loads_only(mode, kinds);
       capacity = cfg_.resident_blocks ? cfg_.resident_blocks : units;
+    }
+  }
+  // Not for a cooperative launch (its grid-wide barrier is not modelled by the detector), nor a kernel that allocates or launches
+  // while it runs (memory reused after a free would look like a race). One host thread, so a report is the same every time.
+  if (race_ && !cfg_.cooperative && !m_.device_launches) {
+    bool allocates = false;
+    for (const std::string& e : m_.cubin.externs) allocates = allocates || e == "malloc" || e == "free";
+    if (!allocates) {
+      global_races_ = std::make_unique<exec::GlobalRaces>();
+      threads = exact = 1;
     }
   }
   if (cfg_.cooperative) {

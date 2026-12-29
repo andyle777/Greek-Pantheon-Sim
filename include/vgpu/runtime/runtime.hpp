@@ -278,9 +278,11 @@ class Runtime {
   // Creates `device_count` identical virtual devices of the given profile.
   // (Heterogeneous multi-GPU topologies are a planned profile extension.)
   // `physical`, where given, says which machine device each one is (see
-  // Device), and `machine` how many the machine has.
+  // Device), and `machine` how many the machine has. `shown`, where given, is
+  // what the devices are to the program while the machine is described by
+  // `profile`: a MIG slice of it (vgpu/mig.hpp).
   explicit Runtime(const DeviceProfile& profile, int device_count = 1, std::vector<int> physical = {},
-                   int machine = 0);
+                   int machine = 0, const DeviceProfile* shown = nullptr);
 
   int device_count() const { return static_cast<int>(devices_.size()); }
   Device& device(int ordinal);
@@ -313,6 +315,10 @@ class Runtime {
   // one device of it, so the calls that report the error have something to ask.
   int visibility_error() const { return visibility_error_; }
   void set_visibility_error(int code) { visibility_error_ = code; }
+  // The MIG instance this process runs on, for the tools' process lists.
+  void set_mig_instance(int physical, unsigned gi, unsigned ci) {
+    if (auto* d = telemetry_.device(static_cast<uint32_t>(physical))) d->mig_gi = gi + 1, d->mig_ci = ci + 1;
+  }
   int context_fault() const { return context_fault_.load(); }
   void set_context_fault(int code) { context_fault_.store(code); }
 

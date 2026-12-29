@@ -131,6 +131,11 @@ std::vector<Key> build_keys() {
                          "Warp scheduling order. random and adversarial find order bugs (PTX engine only: set sass: off)."));
   t.push_back(integer("scheduler_seed", "VGPU_SCHEDULER_SEED", 0, LLONG_MAX, "0", "1",
                       "Seed for random and adversarial scheduling; the same seed replays the same run."));
+  t.push_back(boolean("weak_memory", "VGPU_WEAK_MEMORY", "1", "", "false", "true",
+                      "Let other threads see plain global stores late and out of order, as PTX allows (PTX engine only: set sass: off)."));
+  t.back().switch_flag = true;
+  t.push_back(integer("weak_memory_seed", "VGPU_WEAK_MEMORY_SEED", 0, LLONG_MAX, "0", "1",
+                      "Seed for weak_memory; the same seed replays the same run."));
   // AMD run-time compilation (amd/src/hiprtc_cache.cpp)
   t.push_back(enumerated("hiprtc_cache", "VGPU_HIPRTC_CACHE", {{"disk", ""}, {"mem", "mem"}, {"off", "0"}}, "disk", "disk",
                          "What is kept of hiprtc's compile results (AMD run-time compilation, done by ROCm's own compiler): disk keeps them in memory and in files for later processes, mem for the process only, off compiles every time."));
@@ -139,7 +144,7 @@ std::vector<Key> build_keys() {
                       "Refuse undefined behaviour (integer division by zero, storing an unwritten register)."));
   t.back().switch_flag = true;
   t.push_back(enumerated("race", "VGPU_RACE", {{"off", ""}, {"on", "1"}, {"all", "2"}}, "off", "off",
-                         "Report unordered shared-memory access between warps; all also reports stores that change nothing."));
+                         "Report unordered shared-memory access between warps, and global-memory access between blocks; all also reports stores that change nothing."));
   t.back().switch_flag = true;
   t.push_back(boolean("counters", "VGPU_COUNTERS", "1", "", "false", "false",
                       "Print exact per-launch performance counters."));

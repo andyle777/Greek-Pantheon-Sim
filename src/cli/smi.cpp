@@ -29,6 +29,7 @@
 #include "vgpu/regs.hpp"
 #include "vgpu/amd_chip.hpp"
 #include "vgpu/driver_version.hpp"
+#include "vgpu/mig.hpp"
 #include "vgpu/nvlink_traffic.hpp"
 #include "vgpu/registry.hpp"
 #include "vgpu/telemetry.hpp"
@@ -132,6 +133,12 @@ const char* const kFrame =
 const char* const kRowRule =
     "+-----------------------------------------+------------------------+----------------------+\n";
 
+// "Enabled" or "Disabled" on a card with MIG, "N/A" on one without.
+const char* mig_mode(const vgpu::telemetry::DeviceSample& d) {
+  if (vgpu::mig::device_id_for_name(d.name).empty()) return "N/A";
+  return vgpu::mig::load(d.uuid).enabled ? "Enabled" : "Disabled";
+}
+
 void print_gpu_table(const vgpu::telemetry::Shared& s, const std::vector<uint32_t>& sel) {
   // Real nvidia-smi opens with the wall clock, padded out to the frame width.
   std::time_t now = std::time(nullptr);
@@ -164,7 +171,7 @@ void print_gpu_table(const vgpu::telemetry::Shared& s, const std::vector<uint32_
 
     // The volatile uncorrected-ECC count on a card that ships with ECC, and N/A
     // on one without it -- the same answers the query fields give. MIG, on the
-    // line below, is N/A because no profile carries MIG state.
+    // line below, is N/A on a card without it (vgpu/mig.hpp).
     const std::string uncorrected =
         d.ecc_enabled ? std::to_string(vgpu::ras::read(d.uuid).since_load.ecc_total(
                             vgpu::ras::Severity::Uncorrected))
@@ -174,7 +181,7 @@ void print_gpu_table(const vgpu::telemetry::Shared& s, const std::vector<uint32_
     std::printf("|%3u%%%5uC%6s%24s |%8uMiB /%7uMiB |%7u%%%13s |\n", d.fan_percent, d.temperature_c,
                 perf_state_name(d.perf_state), power, mib(d.vram_used_bytes),
                 mib(d.vram_total_bytes), d.utilization_gpu, "Default");
-    std::printf("|                                         |                        |%21s |\n", "N/A");
+    std::printf("|                                         |                        |%21s |\n", mig_mode(d));
     std::printf("%s", kRowRule);
   }
 
@@ -195,7 +202,9 @@ void print_gpu_table(const vgpu::telemetry::Shared& s, const std::vector<uint32_
       std::snprintf(used, sizeof used, "%dMiB", mib(pr.used_bytes));
       // GI and CI are MIG instance ids; without MIG a real driver prints N/A.
       // Type C is "compute", which is the only kind of context here.
-      std::printf("|%5u   %3s  %3s%16u%7s   %-38.38s%-9s|\n", i, "N/A", "N/A", pr.pid, "C",
+      const std::string gi = pr.mig_gi ? std::to_string(pr.mig_gi - 1) : "N/A";
+      const std::string ci = pr.mig_ci ? std::to_string(pr.mig_ci - 1) : "N/A";
+      std::printf("|%5u   %3s  %3s%16u%7s   %-38.38s%-9s|\n", i, gi.c_str(), ci.c_str(), pr.pid, "C",
                   pr.name, used);
       ++shown;
     }
@@ -255,7 +264,7 @@ const QueryField kGpuFields[] = {
     {"pci.device", nullptr},        {"pci.device_id", nullptr},
     {"pci.sub_device_id", nullptr}, {"compute_cap", nullptr},
     {"compute_mode", nullptr},      {"persistence_mode", nullptr},
-    {"ecc.mode.current", nullptr},  {"mig.mode.current", nullptr},
+    {"ecc.mode.current", nullptr},  {"mig.mode.current", nullptr}, {"mig.mode.pending", nullptr},
     {"pstate", nullptr},            {"fan.speed", "%"},
     {"memory.total", "MiB"},        {"memory.used", "MiB"},
     {"memory.reserved", "MiB"}, {"memory.free", "MiB"},         {"utilization.gpu", "%"},
@@ -440,11 +449,13 @@ std::string query_field(const vgpu::telemetry::DeviceSample& d, uint32_t index,
                   field == "pci.device_id" ? d.pci_device_id : d.pci_subsystem_id);
     return buf;
   }
-  // The table's "On" and "Default" columns, in the words the query form uses;
-  // MIG is N/A there too, since no profile carries it.
+  // The table's "On" and "Default" columns, in the words the query form uses.
   if (field == "persistence_mode") return "Enabled";
   if (field == "compute_mode") return "Default";
-  if (field == "mig.mode.current") return "[N/A]";
+  if (field == "mig.mode.current" || field == "mig.mode.pending") {
+    const char* m = mig_mode(d);
+    return std::strcmp(m, "N/A") == 0 ? "[N/A]" : m;
+  }
   // ECC. A card that ships with it reports it on, with the counts injected into
   // it (`vgpu fault`) -- zero until then, since nothing faults on its own. One
   // without it answers [N/A], as a GeForce card does. The SRAM breakdown and
@@ -2079,7 +2090,11 @@ int cmd_amd_smi(const std::vector<std::string>& args);
 int cmd_lspci(const std::vector<std::string>& args);
 int cmd_lspci_ids(const std::string& out_path);
 
+#include "smi_mig.inc"
+
 int cmd_smi(const std::vector<std::string>& args) {
+  // `nvidia-smi mig ...` has options of its own.
+  if (!args.empty() && args[0] == "mig") return cmd_mig({args.begin() + 1, args.end()});
   // rocm-smi has arguments of its own, some of which mean something else to
   // nvidia-smi (-i, -d), so it gets its own parser.
   for (size_t k = 0; k < args.size(); ++k) {
@@ -2106,6 +2121,7 @@ int cmd_smi(const std::vector<std::string>& args) {
   bool have_query_gpu = false, have_query_apps = false, have_format = false, have_display = false;
   bool header = true, units = true, list = false, xml = false, topo = false;
   int reset_ecc = -1;   // -p: 0 volatile, 1 aggregate
+  int set_mig = -1;     // -mig 0|1
   bool gpu_reset = false;   // -r
   bool nvlink = false;      // the nvlink subcommand, its displays in order
   std::vector<char> nvlink_ops;
@@ -2272,6 +2288,12 @@ int cmd_smi(const std::vector<std::string>& args) {
       // wherever it appears: the session wrapper only translated it as the
       // first argument, so `nvidia-smi -i 1 -L` was an unknown argument.
       list = true;
+    } else if (a == "-mig" || a == "--multi-instance-gpu" || a.rfind("--multi-instance-gpu=", 0) == 0) {
+      std::string v;
+      if (a.find('=') != std::string::npos) v = a.substr(a.find('=') + 1);
+      else if (i + 1 < args.size()) v = args[++i];
+      if (v != "0" && v != "1") return fail(a + " needs 0 (disabled) or 1 (enabled)");
+      set_mig = v == "1" ? 1 : 0;
     } else if (a == "--csv") {
       csv = true;
     } else if (a == "--explain") {
@@ -2370,6 +2392,7 @@ int cmd_smi(const std::vector<std::string>& args) {
     std::printf("All done.\n");
     return 0;
   }
+  if (set_mig >= 0) return set_mig_mode(set_mig == 1, id_spec);
   // -p resets the ECC counts of the selected GPUs, all of them by default.
   if (reset_ecc >= 0) {
     vgpu::telemetry::Shared snap{};
@@ -2493,7 +2516,10 @@ int cmd_smi(const std::vector<std::string>& args) {
       print_nvlink(snap, sel, nvlink_ops, nvlink_link);
     } else if (list) {
       for (uint32_t i : sel)
+        {
         std::printf("GPU %u: %s (UUID: %s)\n", i, snap.devices[i].name, snap.devices[i].uuid);
+        print_mig_list(snap.devices[i]);
+      }
     } else if (have_query_apps) {
       print_query_apps(snap, sel, app_fields, with_header, units);
     } else if (have_query_gpu) {
