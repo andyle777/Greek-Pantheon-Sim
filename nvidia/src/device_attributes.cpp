@@ -60,7 +60,8 @@ Identity identity(const DeviceProfile& p, int physical) {
   Identity id{};
   // "GPU-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx": sixteen bytes in hex.
   int n = 0;
-  for (const char* c = d.uuid + 4; *c && n < 32; ++c) {
+  const char* uuid = p.mig_uuid.empty() ? d.uuid : p.mig_uuid.c_str();
+  for (const char* c = uuid + 4; *c && n < 32; ++c) {
     if (*c == '-') continue;
     const int v = *c >= 'a' ? *c - 'a' + 10 : *c >= 'A' ? *c - 'A' + 10 : *c - '0';
     id.uuid[n / 2] = static_cast<unsigned char>(n % 2 ? id.uuid[n / 2] | v : v << 4);

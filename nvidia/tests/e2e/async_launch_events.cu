@@ -159,6 +159,7 @@ int main() {
   }
 
   cudaFreeHost(pinned);  // before the fault below kills the context
+  cudaFree(d);
 
   // 8. A kernel's fault: the launch succeeds, the next call that touches the context reports it, and it is sticky.
   poke_null<<<1, 1, 0, s>>>(nullptr);

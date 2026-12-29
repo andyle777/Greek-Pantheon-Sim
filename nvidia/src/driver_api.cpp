@@ -561,6 +561,21 @@ bool runtime_has_started() {
 }
 }  // namespace
 
+// VGPU_ASYNC_LAUNCH=late: the runtime may hold a kernel back until something needs it, which the outermost driver call
+// on a thread does (vgpu_async_late_start_v1 in runtime_api.cpp).
+struct LateStart {
+  static inline thread_local int depth = 0;
+  LateStart() {
+    static const bool on = [] {
+      const char* e = std::getenv("VGPU_ASYNC_LAUNCH");
+      return e && !std::strcmp(e, "late");
+    }();
+    if (depth++ || !on) return;
+    if (const auto start = reinterpret_cast<void (*)()>(dlsym(RTLD_DEFAULT, "vgpu_async_late_start_v1"))) start();
+  }
+  ~LateStart() { --depth; }
+};
+
 // Wraps an API body: locks, checks init, catches and maps errors.
 template <class F>
 CUresult api(const char* name, bool needs_init, bool kernel_context, F&& body) {
@@ -569,6 +584,7 @@ CUresult api(const char* name, bool needs_init, bool kernel_context, F&& body) {
     return CUDA_ERROR_DEINITIALIZED;
   }
   ShimState& s = state();
+  const LateStart late;   // before the lock, which a held kernel needs
   std::lock_guard<std::recursive_mutex> lock(s.mu);
   // The runtime has already brought the driver up, on a card (#685): a program that loads libcuda itself after the runtime started
   // (dlopen, which the runtime's own lookup for cuInit cannot see) calls it without a cuInit of its own.
@@ -7138,6 +7154,12 @@ constexpr unsigned char kUuidToolsHooks[16] = {0xa0, 0x94, 0x79, 0x8c, 0x2e, 0x7
 // uuid c693336e-1121-df11-a8c3-68f355d89593 — context-local storage
 constexpr unsigned char kUuidCtxStorage[16] = {0xc6, 0x93, 0x33, 0x6e, 0x11, 0x21, 0xdf, 0x11,
                                                0xa8, 0xc3, 0x68, 0xf3, 0x55, 0xd8, 0x95, 0x93};
+// uuid 263e8860-7cd2-6143-92f6-bbd5006dfa7e — purpose unknown; slot 3 is called at start-up
+constexpr unsigned char kUuidStartup[16] = {0x26, 0x3e, 0x88, 0x60, 0x7c, 0xd2, 0x61, 0x43,
+                                            0x92, 0xf6, 0xbb, 0xd5, 0x00, 0x6d, 0xfa, 0x7e};
+// uuid d4082055-bde6-704b-8d34-ba123c66e1f2 — the static runtime's integrity check
+constexpr unsigned char kUuidIntegrity[16] = {0xd4, 0x08, 0x20, 0x55, 0xbd, 0xe6, 0x70, 0x4b,
+                                              0x8d, 0x34, 0xba, 0x12, 0x3c, 0x66, 0xe1, 0xf2};
 // Asked for by NVIDIA's NVRTC (13.0) when it finds a driver loaded. Refused,
 // NVRTC compiles exactly as it does on a machine with no driver; given the
 // generic stub table it returns success with an empty PTX. The NVRTC shim
@@ -7168,18 +7190,40 @@ bool looks_writable(uintptr_t v) {
   return v > 0x10000 && v < (uintptr_t{1} << 47) && (v & 7) == 0;
 }
 
+// A slot nothing here implements says so, naming the table and itself, and
+// fails: a silent success leaves the caller to fail later, for no visible reason.
+void dark_unimplemented(int table, int slot);  // below, with the table UUIDs
+
 template <int Table, int Index>
 uintptr_t dark_stub(uintptr_t a0, uintptr_t a1, uintptr_t a2, uintptr_t a3, uintptr_t a4,
                     uintptr_t a5) {
+  static std::once_flag said;
+  std::call_once(said, dark_unimplemented, Table, Index);
   if (trace())
     std::fprintf(stderr,
-                 "[vgpu][trace] dark-api table %d slot %d(%#lx, %#lx, %#lx, %#lx, %#lx, %#lx)"
-                 " (stubbed -> 0)\n",
+                 "[vgpu][trace] dark-api table %d slot %d(%#lx, %#lx, %#lx, %#lx, %#lx, %#lx)\n",
                  Table, Index, a0, a1, a2, a3, a4, a5);
   if (dark_fill())
     for (uintptr_t a : {a0, a1, a2, a3, a4, a5})
       if (looks_writable(a)) *reinterpret_cast<uint64_t*>(a) = 0;
-  return 0;
+  return CUDA_ERROR_NOT_SUPPORTED;
+}
+
+// Called during start-up and seen to need nothing but success: without it the
+// runtime stops before reaching the slot that actually blocks it (dark-api.md).
+CUresult dark_noop(void) { return CUDA_SUCCESS; }
+
+// Table d4082055 slot 1: the static runtime's integrity check, a challenge with a
+// 16-byte answer that only NVIDIA's driver is meant to know. The buffer is left
+// unwritten, so the runtime refuses with its own error 103 (dark-api.md).
+CUresult dark_integrity_check(void) {
+  static std::once_flag said;
+  std::call_once(said, [] {
+    std::fprintf(stderr,
+                 "[vgpu] driver export table d4082055bde6704b8d34ba123c66e1f2 slot 1 is the runtime's integrity check, "
+                 "which is not implemented: build with -cudart shared\n");
+  });
+  return CUDA_SUCCESS;
 }
 
 // cudart-interface slot 1/6/8: materialize a module from a registered fatbin.
@@ -7247,6 +7291,17 @@ void* g_generic_tables[kMaxGenericTables][16];
 unsigned char g_generic_uuids[kMaxGenericTables][16];
 int g_generic_count = 0;
 
+// Tables are numbered 1 and 2 for the two named ones, 10 upwards for the rest
+// in the order they were asked for.
+void dark_unimplemented(int table, int slot) {
+  const unsigned char* u = table == 1   ? kUuidCudartInterface
+                           : table == 2 ? kUuidToolsHooks
+                                        : g_generic_uuids[table - 10];
+  char hex[33];
+  for (int i = 0; i < 16; ++i) std::snprintf(hex + 2 * i, 3, "%02x", u[i]);
+  std::fprintf(stderr, "[vgpu] driver export table %s slot %d is not implemented\n", hex, slot);
+}
+
 // VGPU_DARK_DENY: refuse specific export tables, by UUID hex prefix, or "all".
 // The dark API has no specification to implement against, so the only way to
 // learn which table a caller actually depends on is to withhold one and see
@@ -7279,6 +7334,7 @@ const void* dark_table_for(const unsigned char* uuid) {
     fill_stubs<1>(g_cudart_interface_table, std::make_index_sequence<16>{});
     g_cudart_interface_table[0] = reinterpret_cast<void*>(sizeof g_cudart_interface_table);
     g_cudart_interface_table[1] = reinterpret_cast<void*>(&dark_get_module);
+    g_cudart_interface_table[2] = reinterpret_cast<void*>(&dark_noop);
     g_cudart_interface_table[6] = reinterpret_cast<void*>(&dark_get_module_ext1);
     g_cudart_interface_table[8] = reinterpret_cast<void*>(&dark_get_module_ext2);
     fill_stubs<2>(g_tools_hooks_table, std::make_index_sequence<16>{});
@@ -7309,6 +7365,8 @@ const void* dark_table_for(const unsigned char* uuid) {
       default: fill_stubs<17>(g_generic_tables[i], std::make_index_sequence<16>{}); break;
     }
     g_generic_tables[i][0] = reinterpret_cast<void*>(sizeof g_generic_tables[i]);
+    if (std::memcmp(uuid, kUuidIntegrity, 16) == 0) g_generic_tables[i][1] = reinterpret_cast<void*>(&dark_integrity_check);
+    if (std::memcmp(uuid, kUuidStartup, 16) == 0) g_generic_tables[i][3] = reinterpret_cast<void*>(&dark_noop);
     return g_generic_tables[i];
   }
   return nullptr;

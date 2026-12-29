@@ -28,6 +28,7 @@
 #include <thread>
 
 #include "vgpu/host_cpus.hpp"
+#include "vgpu/mig.hpp"
 #include "vgpu/nvlink_traffic.hpp"
 #include "vgpu/profile.hpp"
 #include "vgpu/ras.hpp"
@@ -139,7 +140,42 @@ bool load_described_machine() {
   return true;
 }
 
+// A MIG device handle (nvml_mig.inc): tagged, far above the index + 1 of a GPU's.
+constexpr uintptr_t kTagMask = 0xFF000000u, kMigTag = 0x01000000u, kGiTag = 0x02000000u, kCiTag = 0x03000000u;
+nvmlDevice_t mig_handle(unsigned gpu, unsigned gi, unsigned ci) {
+  return reinterpret_cast<nvmlDevice_t>(kMigTag | (uintptr_t{gpu} << 16) | (gi << 8) | ci);
+}
+
+// What a MIG device reads as: its GPU's sample with the slice's name, UUID,
+// memory, SMs and processes.
+const vgpu::telemetry::DeviceSample* mig_sample(uintptr_t v) {
+  static thread_local vgpu::telemetry::DeviceSample s;
+  const unsigned gpu = (v >> 16) & 0xFF, gi = (v >> 8) & 0xFF, ci = v & 0xFF;
+  if (gpu >= g_snap.device_count || g_lost[gpu]) return nullptr;
+  s = g_snap.devices[gpu];
+  for (const auto& m : vgpu::mig::devices(vgpu::mig::device_id_for_name(s.name), s.uuid)) {
+    if (m.gi != gi || m.ci != ci) continue;
+    std::snprintf(s.name + std::strlen(s.name), sizeof s.name - std::strlen(s.name), " MIG %s", m.name.c_str());
+    std::snprintf(s.uuid, sizeof s.uuid, "%s", m.uuid.c_str());
+    s.multiprocessors = m.sms;
+    s.vram_total_bytes = m.memory_bytes;
+    s.vram_reserved_bytes = 0;
+    s.vram_used_bytes = 0;
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < s.proc_count && i < vgpu::telemetry::kMaxProcs; ++i) {
+      if (s.procs[i].mig_gi != gi + 1) continue;
+      s.vram_used_bytes += s.procs[i].used_bytes;   // the GPU instance's memory
+      if (s.procs[i].mig_ci == ci + 1) s.procs[n++] = s.procs[i];
+    }
+    s.proc_count = n;
+    return &s;
+  }
+  return nullptr;
+}
+
 const vgpu::telemetry::DeviceSample* sample(nvmlDevice_t dev) {
+  const uintptr_t v = reinterpret_cast<uintptr_t>(dev);
+  if ((v & kTagMask) == kMigTag) return mig_sample(v);
   unsigned int idx;
   if (!index_of(dev, &idx)) return nullptr;
   return &g_snap.devices[idx];
@@ -602,9 +638,6 @@ VGPU_EXPORT nvmlReturn_t nvmlDeviceGetEccMode(nvmlDevice_t device, nvmlEnableSta
   *current = *pending = NVML_FEATURE_ENABLED;
   return NVML_SUCCESS;
 }
-VGPU_EXPORT nvmlReturn_t nvmlDeviceGetMigMode(nvmlDevice_t, unsigned int*, unsigned int*) { REQUIRE_INIT();
-  return NVML_ERROR_NOT_SUPPORTED;
-}
 VGPU_EXPORT nvmlReturn_t nvmlDeviceGetDisplayMode(nvmlDevice_t device, nvmlEnableState_t* mode) { REQUIRE_INIT();
   unsigned int idx;
   if (!index_of(device, &idx) || !mode) return bad(device);
@@ -634,6 +667,10 @@ VGPU_EXPORT nvmlReturn_t nvmlDeviceGetComputeRunningProcesses_v3(nvmlDevice_t de
     std::memset(&infos[i], 0, sizeof infos[i]);
     infos[i].pid = d->procs[i].pid;
     infos[i].usedGpuMemory = d->procs[i].used_bytes;
+    if (d->procs[i].mig_gi) {
+      infos[i].gpuInstanceId = d->procs[i].mig_gi - 1;
+      infos[i].computeInstanceId = d->procs[i].mig_ci - 1;
+    }
   }
   *infoCount = have;
   return NVML_SUCCESS;
@@ -659,6 +696,10 @@ VGPU_EXPORT nvmlReturn_t nvmlDeviceGetComputeRunningProcesses_v2(nvmlDevice_t de
     std::memset(&infos[i], 0, sizeof infos[i]);
     infos[i].pid = d->procs[i].pid;
     infos[i].usedGpuMemory = d->procs[i].used_bytes;
+    if (d->procs[i].mig_gi) {
+      infos[i].gpuInstanceId = d->procs[i].mig_gi - 1;
+      infos[i].computeInstanceId = d->procs[i].mig_ci - 1;
+    }
   }
   *infoCount = have;
   return NVML_SUCCESS;
@@ -709,6 +750,12 @@ VGPU_EXPORT nvmlReturn_t nvmlDeviceGetHandleByUUID(const char* uuid, nvmlDevice_
       *device = handle_for(i);
       return NVML_SUCCESS;
     }
+  for (unsigned int i = 0; i < g_snap.device_count; ++i)
+    for (const auto& m : vgpu::mig::devices(vgpu::mig::device_id_for_name(g_snap.devices[i].name), g_snap.devices[i].uuid))
+      if (m.uuid == uuid) {
+        *device = mig_handle(i, m.gi, m.ci);
+        return NVML_SUCCESS;
+      }
   return NVML_ERROR_NOT_FOUND;
 }
 
@@ -790,31 +837,7 @@ VGPU_EXPORT nvmlReturn_t nvmlSystemGetProcessName(unsigned int pid, char* name, 
   return copy_string(buf, name, length);
 }
 
-// MIG: these devices are not partitioned, which is an answer, not a gap.
-VGPU_EXPORT nvmlReturn_t nvmlDeviceIsMigDeviceHandle(nvmlDevice_t device, unsigned int* isMig) {
-  REQUIRE_INIT();
-  std::lock_guard<std::recursive_mutex> lock(g_mu);
-  if (!isMig) return NVML_ERROR_INVALID_ARGUMENT;
-  unsigned int idx;
-  if (!index_of(device, &idx)) return bad(device);
-  *isMig = 0;
-  return NVML_SUCCESS;
-}
-VGPU_EXPORT nvmlReturn_t nvmlDeviceGetMaxMigDeviceCount(nvmlDevice_t, unsigned int*) {
-  REQUIRE_INIT(); return NVML_ERROR_NOT_SUPPORTED;
-}
-VGPU_EXPORT nvmlReturn_t nvmlDeviceGetMigDeviceHandleByIndex(nvmlDevice_t, unsigned int, nvmlDevice_t*) {
-  REQUIRE_INIT(); return NVML_ERROR_NOT_SUPPORTED;
-}
-VGPU_EXPORT nvmlReturn_t nvmlDeviceGetGpuInstanceId(nvmlDevice_t, unsigned int*) {
-  REQUIRE_INIT(); return NVML_ERROR_NOT_SUPPORTED;
-}
-VGPU_EXPORT nvmlReturn_t nvmlDeviceGetComputeInstanceId(nvmlDevice_t, unsigned int*) {
-  REQUIRE_INIT(); return NVML_ERROR_NOT_SUPPORTED;
-}
-VGPU_EXPORT nvmlReturn_t nvmlDeviceGetDeviceHandleFromMigDeviceHandle(nvmlDevice_t, nvmlDevice_t*) {
-  REQUIRE_INIT(); return NVML_ERROR_INVALID_ARGUMENT;   // no handle here is a MIG handle
-}
+#include "nvml_mig.inc"
 
 // No data the simulator keeps. N/A in every tool, as on hardware without them.
 VGPU_EXPORT nvmlReturn_t nvmlDeviceGetEncoderUtilization(nvmlDevice_t, unsigned int*, unsigned int*) {

@@ -1,6 +1,6 @@
 // Small kernels with a known defect, one per case, for the checks a card gives only under compute-sanitizer. The question each asks
 // is what compute-sanitizer would report for the same kernel, in its terms (memcheck: an invalid or misaligned global or shared access;
-// racecheck: a hazard between warps on shared memory), and whether the simulator reports the same thing: the same kind of error, from
+// racecheck: a hazard between warps on shared memory; beyond it, one between blocks on global memory), and whether the simulator reports the same thing: the same kind of error, from
 // the same instruction, with the access's direction, size and address, and the same error code from the runtime afterwards (700
 // cudaErrorIllegalAddress for an invalid access, 716 cudaErrorMisalignedAddress for a misaligned one). Cases that must run clean are
 // here too, so that a check that reports everything does not pass.
@@ -118,6 +118,59 @@ __global__ void k_read_read_ok(int* out) {   // every warp reads the same word: 
   if (threadIdx.x == 33) out[0] = v;
 }
 
+// ---- global memory between blocks (VGPU_RACE; racecheck itself looks at shared memory only) ----
+
+__global__ void k_gwaw(int* p) { if (threadIdx.x == 0) p[1] = blockIdx.x + 1; }
+__global__ void k_gwr(int* p) {   // block 0 writes, block 1 reads
+  if (threadIdx.x) return;
+  if (blockIdx.x == 0) p[1] = 5;
+  else p[0] = p[1];
+}
+__global__ void k_gatomic_plain(int* p) {
+  if (threadIdx.x) return;
+  if (blockIdx.x == 0) atomicAdd(&p[1], 1);
+  else p[1] = 9;
+}
+__global__ void k_gpublish(int* p, int fenced) {   // p[1] is the data, p[2] the flag, p[0] the answer
+  if (threadIdx.x) return;
+  if (blockIdx.x == 0) {
+    p[1] = 7;
+    if (fenced) __threadfence();
+    atomicExch(&p[2], 1);
+  } else {
+    while (*static_cast<volatile int*>(&p[2]) == 0) {}
+    __threadfence();
+    p[0] = p[1];
+  }
+}
+__global__ void k_gdisjoint(int* p, char* c) {   // neighbouring ints, and neighbouring bytes of one word
+  p[blockIdx.x * blockDim.x + threadIdx.x] = 1;
+  if (threadIdx.x == 0) c[blockIdx.x] = 1;
+}
+__global__ void k_gshared_targets(int* p) {   // atomics from every block, and every block storing the same flag
+  atomicAdd(&p[0], 1);
+  p[1] = 1;
+}
+__global__ void k_glast_block(int* p) {   // p[0] the sum, p[1] the count of blocks done, p[2..] their parts
+  if (threadIdx.x) return;
+  p[2 + blockIdx.x] = blockIdx.x + 1;
+  __threadfence();
+  if (atomicAdd(&p[1], 1) == static_cast<int>(gridDim.x) - 1) {
+    __threadfence();
+    int sum = 0;
+    for (unsigned i = 0; i < gridDim.x; ++i) sum += p[2 + i];
+    p[0] = sum;
+  }
+}
+__global__ void k_glock(int* p) {   // p[0] a plain counter, p[1] its lock
+  if (threadIdx.x) return;
+  while (atomicCAS(&p[1], 0, 1) != 0) {}
+  __threadfence();
+  p[0] = p[0] + 1;
+  __threadfence();
+  atomicExch(&p[1], 0);
+}
+
 static int g_err = 0;
 static void finish(const int* d_out) {
   g_err = static_cast<int>(cudaDeviceSynchronize());
@@ -230,9 +283,41 @@ int main(int argc, char** argv) {
   } else if (is("every-warp-reads-one-word")) {
     k_read_read_ok<<<1, 64>>>(out);
     finish(out);
+  } else if (is("global-race-write-write")) {
+    k_gwaw<<<2, 32>>>(out);
+    finish(out);
+  } else if (is("global-race-write-read")) {
+    k_gwr<<<2, 32>>>(out);
+    finish(out);
+  } else if (is("global-race-atomic-and-plain")) {
+    k_gatomic_plain<<<2, 32>>>(out);
+    finish(out);
+  } else if (is("global-race-publish-unfenced")) {
+    k_gpublish<<<2, 1>>>(out, 0);
+    finish(out);
+  } else if (is("global-publish-fenced")) {
+    k_gpublish<<<2, 1>>>(out, 1);
+    finish(out);
+  } else if (is("global-disjoint-blocks")) {
+    cudaMalloc(&buf, 256 * sizeof(int));
+    k_gdisjoint<<<8, 32>>>(buf, reinterpret_cast<char*>(out));
+    finish(buf);
+  } else if (is("global-atomics-and-flag")) {
+    k_gshared_targets<<<8, 32>>>(out);
+    finish(out);
+  } else if (is("global-last-block-sums")) {
+    k_glast_block<<<8, 32>>>(out);
+    finish(out);
+  } else if (is("global-lock")) {
+    k_glock<<<8, 32>>>(out);
+    finish(out);
   } else {
     std::printf("unknown case %s\n", c);
     return 2;
   }
+  // A case that ran clean frees what it allocated; after a fault the context is dead and these do nothing.
+  cudaFree(buf);
+  cudaFree(out);
+  cudaFree(in);
   return 0;
 }

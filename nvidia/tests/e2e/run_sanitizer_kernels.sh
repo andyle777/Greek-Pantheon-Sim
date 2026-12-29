@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # What compute-sanitizer reports for a kernel with a known defect, and the simulator's answer to the same kernel (sanitizer_kernels.cu):
-# memcheck's invalid and misaligned accesses (global and shared), racecheck's hazards between warps on shared memory, and the
+# memcheck's invalid and misaligned accesses (global and shared), racecheck's hazards between warps on shared memory, the same between
+# blocks on global memory (which racecheck does not look for), and the
 # kernels that must run clean. Each case is a process (a fault kills the context), run on both engines -- SASS, which the nvcc binary
 # carries, and PTX (VGPU_SASS=0) -- for an sm_86 card and an sm_75 one. The two engines and the two cards must agree on the error
 # code the runtime gives afterwards (700 an invalid access, 716 a misaligned one; 719, the code this simulator gives a race, which a
@@ -58,6 +59,15 @@ cases=(
   "reduction-with-barriers@0@-@8256@r"
   "atomics-from-every-warp@0@-@128@r"
   "every-warp-reads-one-word@0@-@9@r"
+  "global-race-write-write@719@\[data-race\].*write-write race on global memory.*block \(1,0,0\) and block \(0,0,0\)@-@R"
+  "global-race-write-read@719@\[data-race\].*write-read race on global memory@-@R"
+  "global-race-atomic-and-plain@719@\[data-race\].*write-write race on global memory@-@R"
+  "global-race-publish-unfenced@719@\[data-race\].*write-read race on global memory@-@R"
+  "global-publish-fenced@0@-@7@r"
+  "global-disjoint-blocks@0@-@1@r"
+  "global-atomics-and-flag@0@-@256@r"
+  "global-last-block-sums@0@-@36@r"
+  "global-lock@0@-@8@r"
 )
 
 status=0

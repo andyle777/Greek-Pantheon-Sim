@@ -99,6 +99,7 @@ static_assert(sizeof(cudaDeviceProp) == 1032,
 #include "vgpu/runtime/shim_memory.hpp"
 #include "vgpu/topology.hpp"
 
+static void late_start();   // VGPU_ASYNC_LAUNCH=late: held kernels start before a call that uses the device
 namespace {
 
 // The version this shim reports, taken from the toolkit it was built against
@@ -1081,6 +1082,7 @@ static void announce_context(bool silenced);
 template <class F>
 cudaError_t guard_impl(const char* api, bool needs_context, F&& body) {
   State& s = st();
+  if (needs_context) late_start();   // before the lock, which the held kernel's worker needs
   std::lock_guard<std::recursive_mutex> lock(s.mu);
   struct Depth {
     Depth() { ++t_api_depth; }
@@ -1911,6 +1913,11 @@ static void async_order(cudaStream_t stream);   // see the stream lanes, with th
 // allocation exists, when a CUDA library shim is loaded (their math runs on the calling thread and reads device memory with
 // no lock), from inside another runtime call, and with VGPU_ASYNC_LAUNCH=0. By default only streams made with
 // cudaStreamNonBlocking qualify; VGPU_ASYNC_LAUNCH=all adds every stream cudaStreamCreate made.
+//
+// VGPU_ASYNC_LAUNCH=late also takes the legacy default stream, and does not start the kernel: the worker holds it until
+// something needs it (a call that uses the device, a wait, a query) or kLateHold has passed, so a host that reads what the
+// kernel or a copy behind it writes, without synchronising, reads the old bytes every time rather than now and then. The
+// time limit is for a host that spins on such a byte with no call in the loop.
 struct PendingKernel {
   vgpu::runtime::Device* dev = nullptr;
   const vgpu::ptx::EntryFn* fn = nullptr;
@@ -1922,8 +1929,10 @@ struct PendingKernel {
   std::thread::id launcher;
   bool started = false;        // the worker has the API lock (g_event_mu)
   bool behind = false;         // queued behind pending lane work, and the launch did not wait for it to start (#634)
+  uint64_t late = 0;           // VGPU_ASYNC_LAUNCH=late: its number, for the release of held kernels; else 0
 };
 static bool async_launch_stream_ok(cudaStream_t stream);
+static int async_launch_mode();   // VGPU_ASYNC_LAUNCH: 0 off, 1 non-blocking streams, 2 all, 3 late
 static bool async_libraries_loaded();
 static void async_enqueue_kernel(cudaStream_t stream, std::shared_ptr<PendingKernel> pk);
 static void async_enqueue_kernel_behind(cudaStream_t stream, std::shared_ptr<PendingKernel> pk);
@@ -2203,7 +2212,7 @@ static cudaError_t launch_kernel_impl(const char* api, const void* func, dim3 gr
     rc = guard(api, body);
   }
   if (pending && rc == cudaSuccess) {
-    if (behind) async_enqueue_kernel_behind(stream, std::move(pending));
+    if (behind || async_launch_mode() == 3) async_enqueue_kernel_behind(stream, std::move(pending));
     else async_enqueue_kernel(stream, std::move(pending));
   }
   // (A launch the device refuses for its configuration -- a block or grid past the limits, a zero dimension, too much shared memory, registers that
@@ -2440,6 +2449,7 @@ thread_local bool t_waiting_on_one_stream = false;
 // called before the API lock is taken, so a wait for a host function that needs the host does not hold
 // every other thread's runtime call.
 static void async_wait_stream(cudaStream_t stream);   // stream synchronize: its lanes drain
+static void late_release();                            // held kernels may start; does not wait
 static void async_wait_device();                       // device synchronize: every lane drains
 static void async_wait_event(cudaEvent_t e);           // event synchronize: the event completes
 static void async_order(cudaStream_t stream);          // inline work on `stream`: earlier host work finished
@@ -7076,7 +7086,10 @@ static cudaError_t cudaStreamQuery_body(cudaStream_t stream) {
   if (capture_refuse(stream, "cudaStreamQuery")) return cudaErrorStreamCaptureUnsupported;
   if (const cudaError_t unsafe_ = capture_unsafe_gate("cudaStreamQuery")) return unsafe_;
   // Not ready while a host function (or a record or wait queued behind one) has not finished.
-  if (async_stream_busy(stream)) return cudaErrorNotReady;
+  if (async_stream_busy(stream)) {
+    late_release();   // a held kernel starts, so a polling loop ends
+    return cudaErrorNotReady;
+  }
   return cudaSuccess;
 }
 
@@ -7186,6 +7199,12 @@ struct DeferredOp {
 };
 // Copies, fills and kernels queued behind a host function that have not finished (async_wait_deferred).
 std::atomic<int> g_deferred_pending{0};
+// VGPU_ASYNC_LAUNCH=late. Kernels queued and not started (the fast path of late_start), the number of the last one
+// launched, and (under g_event_mu) the number up to which they may start.
+std::atomic<int> g_late_pending{0};
+std::atomic<uint64_t> g_late_launched{0};
+uint64_t g_late_released = 0;
+constexpr std::chrono::milliseconds kLateHold{1000};
 struct Lane {
   bool blocking = true;             // created without cudaStreamNonBlocking (the legacy default stream is one)
   bool legacy_default = false;      // the legacy default stream
@@ -7265,6 +7284,7 @@ void run_pending_kernel(PendingKernel& k, std::unique_lock<std::mutex>& event_lo
     {
       std::lock_guard<std::mutex> lock(g_event_mu);
       k.started = true;
+      if (k.late) g_late_pending.fetch_sub(1);
       g_async_cv.notify_all();
     }
     cudaError_t rc = cudaSuccess;
@@ -7317,6 +7337,7 @@ void lane_worker(Lane* l) {
         lk.lock();
         break;
       case LaneItem::Kernel:
+        if (it.kernel->late) g_async_cv.wait_for(lk, kLateHold, [&] { return g_late_released >= it.kernel->late; });
         run_pending_kernel(*it.kernel, lk);
         if (it.kernel->behind) g_deferred_pending.fetch_sub(1);
         break;
@@ -7388,6 +7409,14 @@ void lane_push(cudaStream_t stream, bool blocking, LaneItem item) {
   }
 }
 
+// Lets every held kernel launched so far start. Caller holds g_event_mu.
+void late_release_locked() {
+  const uint64_t last = g_late_launched.load();
+  if (g_late_released == last) return;
+  g_late_released = last;
+  g_async_cv.notify_all();
+}
+
 // True when work on `stream` has to wait: its own lane or a lane it follows is not empty. Caller holds g_event_mu.
 bool order_busy(cudaStream_t stream, bool blocking) {
   void* key = lane_key(stream);
@@ -7449,6 +7478,10 @@ static void async_enqueue_kernel_behind(cudaStream_t stream, std::shared_ptr<Pen
   pk->behind = true;
   std::lock_guard<std::mutex> lock(g_event_mu);
   g_deferred_pending.fetch_add(1);
+  if (async_launch_mode() == 3) {
+    pk->late = g_late_launched.fetch_add(1) + 1;
+    g_late_pending.fetch_add(1);
+  }
   LaneItem it;
   it.kind = LaneItem::Kernel;
   it.kernel = std::move(pk);
@@ -7517,23 +7550,49 @@ static bool async_defer(cudaStream_t stream, const std::function<bool(State&)>& 
 static void async_wait_deferred() {
   if (g_deferred_pending.load() == 0 || t_ordered || t_api_depth != 0) return;
   std::unique_lock<std::mutex> lk(g_event_mu);
+  late_release_locked();
   g_async_cv.wait(lk, [] { return g_deferred_pending.load() == 0; });
 }
 
 // Which streams get asynchronous launches: the ones the runtime made, not capturing (the launch checks that), and
-// non-blocking unless VGPU_ASYNC_LAUNCH=all. VGPU_ASYNC_LAUNCH=0 turns it off.
-static bool async_launch_stream_ok(cudaStream_t stream) {
+// non-blocking unless VGPU_ASYNC_LAUNCH=all. late takes those and the legacy default stream. 0 turns it off.
+static int async_launch_mode() {
   static const int mode = [] {
     const char* e = std::getenv("VGPU_ASYNC_LAUNCH");
     if (!e || !*e || !std::strcmp(e, "1")) return 1;
     if (!std::strcmp(e, "all")) return 2;
+    if (!std::strcmp(e, "late")) return 3;
     return 0;
   }();
-  if (mode == 0 || stream == nullptr || stream == cudaStreamLegacy || stream == cudaStreamPerThread) return false;
+  return mode;
+}
+static bool async_launch_stream_ok(cudaStream_t stream) {
+  const int mode = async_launch_mode();
+  if (mode == 0 || stream == cudaStreamPerThread) return false;
+  if (stream == nullptr || stream == cudaStreamLegacy) return mode == 3;
   std::lock_guard<std::mutex> lock(g_stream_mu);
   const RtStream* r = stream_record(stream);
   if (!r) return false;
-  return mode == 2 || (r->flags & cudaStreamNonBlocking);
+  return mode >= 2 || (r->flags & cudaStreamNonBlocking);
+}
+
+// Releases the held kernels and returns once those that can start have the API lock, so the caller's call comes after
+// them. One behind a host function or a stream wait is not waited for: that may be waiting for the caller. Not from a
+// call made inside another (the thread may hold the lock) or on a lane's worker.
+static void late_start() {
+  if (g_late_pending.load(std::memory_order_relaxed) == 0 || t_api_depth != 0 || t_ordered) return;
+  std::unique_lock<std::mutex> lk(g_event_mu);
+  late_release_locked();
+  g_async_cv.wait(lk, [] {
+    for (const auto& kv : g_lanes)
+      for (const LaneItem& it : kv.second->q) {
+        if (it.kind == LaneItem::Host || it.kind == LaneItem::Wait ||
+            (it.kind == LaneItem::Barrier && g_host_used.load()))
+          break;
+        if (it.kind == LaneItem::Kernel && it.kernel->late && !it.kernel->started) return false;
+      }
+    return true;
+  });
 }
 
 // Whether a CUDA library shim (cuBLAS, cuDNN, cuFFT, ...) is loaded in the process. Their math runs on the calling thread
@@ -7598,10 +7657,16 @@ static void async_wait_event_on_stream(cudaStream_t stream, cudaEvent_t e) {
   lane_push(stream, blocking, std::move(it));
 }
 
+static void late_release() {
+  if (g_late_pending.load(std::memory_order_relaxed) == 0) return;
+  std::lock_guard<std::mutex> lock(g_event_mu);
+  late_release_locked();
+}
 static void async_wait_stream(cudaStream_t stream) {
   if (!g_async_used.load(std::memory_order_relaxed)) return;
   const bool legacy = lane_key(stream) == nullptr;
   std::unique_lock<std::mutex> lk(g_event_mu);
+  late_release_locked();
   g_async_cv.wait(lk, [&] {
     for (const Lane* l : sync_lanes(lane_key(stream), legacy))
       if (lane_busy(l)) return false;
@@ -7611,6 +7676,7 @@ static void async_wait_stream(cudaStream_t stream) {
 static void async_wait_device() {
   if (!g_async_used.load(std::memory_order_relaxed)) return;
   std::unique_lock<std::mutex> lk(g_event_mu);
+  late_release_locked();
   g_async_cv.wait(lk, [] {
     for (const auto& kv : g_lanes)
       if (lane_busy(kv.second.get())) return false;
@@ -7620,6 +7686,7 @@ static void async_wait_device() {
 static void async_wait_event(cudaEvent_t e) {
   if (!g_async_used.load(std::memory_order_relaxed)) return;
   std::unique_lock<std::mutex> lk(g_event_mu);
+  late_release_locked();
   g_async_cv.wait(lk, [&] {
     const RtEvent* r = find_event(e);
     return !r || r->outstanding == 0;
@@ -7629,6 +7696,7 @@ static void async_order(cudaStream_t stream) {
   if (!g_async_used.load(std::memory_order_relaxed) || t_ordered) return;
   const bool blocking = stream_is_blocking(stream);
   std::unique_lock<std::mutex> lk(g_event_mu);
+  late_release_locked();
   g_async_cv.wait(lk, [&] { return !order_busy(stream, blocking); });
 }
 static bool async_stream_busy(cudaStream_t stream) {
@@ -7783,6 +7851,8 @@ extern "C" __attribute__((visibility("default"))) void vgpu_async_wait_stream_v1
 extern "C" __attribute__((visibility("default"))) void vgpu_async_wait_device_v1(void) {
   if (g_host_used.load(std::memory_order_relaxed)) async_wait_device();
 }
+// VGPU_ASYNC_LAUNCH=late: a driver call follows the runtime's held kernels (the two share the API lock).
+extern "C" __attribute__((visibility("default"))) void vgpu_async_late_start_v1(void) { late_start(); }
 // The event record the driver API's cuEventRecord makes on the runtime event that stands for its event: queued behind
 // the stream's pending work, else stamped now. Nothing else of cudaEventRecord (no capture, no profiler record: the
 // driver call makes its own).
@@ -8092,7 +8162,10 @@ static cudaError_t cudaEventQuery_body(cudaEvent_t e) {
     pending = r->outstanding != 0;
   }
   if (captured) return captured_event_answer(id, "cudaEventQuery", was_invalidated);
-  if (!unsafe_ && pending) return cudaErrorNotReady;   // recorded behind a host function that has not finished
+  if (!unsafe_ && pending) {   // recorded behind a host function or a kernel that has not finished
+    late_release();
+    return cudaErrorNotReady;
+  }
   return unsafe_;
 }
 
