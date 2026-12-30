@@ -1,6 +1,6 @@
 # Greek Pantheon Sim
 
-Andy Le's fork of [PantheonSim](https://github.com/pantheongpu/pantheonsim) (Apache-2.0; [LICENSE](LICENSE) unchanged). The code baseline is `76cf379f` (29 Dec 2026), incorporating shared-cudart CuPy support, CUDA 12.8/12.9 prebuilts, cuFFT plan work-size reporting and a hand-ported virtual-memory pointer description. The simulator checks functional behaviour on CPU, not GPU performance. Maintenance registers `e2e_fft_work_sizes` in the CI profile and rebalances the sanitizer shards; the profile verifier passes locally for 1,139 entries, with full hosted CI still pending. Upstream README follows.
+Andy Le's fork of [PantheonSim](https://github.com/pantheongpu/pantheonsim) (Apache-2.0; [LICENSE](LICENSE) unchanged). The code baseline is `76cf379f` (29 Dec 2026), incorporating shared-cudart CuPy support, CUDA 12.8/12.9 prebuilts, cuFFT plan work-size reporting and a hand-ported virtual-memory pointer description. The simulator checks functional behaviour on CPU, not GPU performance. Maintenance registers `e2e_fft_work_sizes` in the CI profile and rebalances the sanitizer shards; the profile verifier passes locally for 1,139 entries, with full hosted CI still pending at that baseline (see the 30 Dec 2026 status update below for the current head and CI state). Upstream README follows.
 
 ## Slice 1 — GPGPU-Sim timing annex (landed 29 Dec 2026, head `76cf379f`)
 
@@ -17,6 +17,16 @@ has no row for `e2e_fft_work_sizes` (1,139 tests vs 1,138 rows) —
 the known artifact of the 28 Dec maintenance pass, left as-is.
 Fusion gaps **#730** (MFMA) and **#729** (transcendental) remain
 open: no donor code exists for either.
+
+## Status update (30 Dec 2026)
+
+Upstream PRs **#853–#855** also landed on 29 Dec 2026, alongside
+Slice 1. Main then moved to `c45ac7a` late on 29 Dec 2026, and
+CI is **red** at that head: the Differential/determinism, CUDA
+toolkits, SASS/PTX, lazy modules nightly and Linux ARM nightly
+jobs failed (per GitHub mail, 29–30 Dec 2026). Upstream PR
+**#856** (remaining NVML entry points) was opened on 29 Dec 2026
+and has **not** landed. Gaps #730 and #729 remain open.
 
 # PantheonSim
 
