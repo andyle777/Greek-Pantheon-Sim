@@ -116,3 +116,12 @@ evidence:
   numerics.tensor_sum_sparse: "inferred from the A10G (sm_86, measured 2026-11-23, see numerics.tensor_sum_sparse of nvidia/profiles/a10g.yaml): the Ampere rule over the stored products; no card of this model was run. docs/numerics/m8n8k4-and-sparse.md"
   telemetry.nvlink: "NVIDIA A100 Tensor Core GPU Architecture whitepaper and the A100 data sheet: third-generation NVLink, 12 links, 600 GB/s per GPU on the SXM4 board. Not measured by us: no NVLink counter was read on a card, and the simulator keeps the counters at zero."
   timing: "GPGPU-Sim 4.2.0 (gpgpu-sim/gpgpu-sim_distribution, head c3eeb6d1), configs/tested-cfgs/SM80_A100/gpgpusim.config: clock domains line 31, kernel launch latency line 11, opcode latencies and initiation intervals lines 55-64, L1 latency line 96, shared-memory latency line 106, L2 ROP and DRAM latencies lines 140-141, DRAM timing line 157, pipeline widths line 44. The donor's published model parameters for the A100, copied unchanged (extraction recorded in the Greek-Pantheon-Sim fusion programme notes, 28 Dec 2026; the section is flattened to the profile parser's one-level YAML subset, values unchanged). NOT measured on a card and NOT an NVIDIA document. The donor spells the tensor latency option '-ptx_opcode_latency_tesnor' (sic). Its DRAM clock domain (1512 MHz) is not this profile's telemetry.mem_clock_max_mhz (1593); the core domain (1410) matches telemetry.sm_clock_max_mhz. Licence: BSD, see THIRD_PARTY_NOTICES.md."
+
+# Facts only NVML reports. Sources are per line; none reaches the execution engine.
+nvml:
+  brand: nvidia
+  nvlink_links: 12              # A100 SXM4: 12 third-generation NVLink ports (600 GB/s total)
+  nvlink_version: 3
+  mig: true                    # supports Multi-Instance GPU (datasheet)
+  nvenc: false                 # no NVENC engines (datasheet: NVDEC and NVJPG only)
+  nvdec: true                 # has NVDEC engines (datasheet)
