@@ -28,6 +28,34 @@ jobs failed (per GitHub mail, 29–30 Dec 2026). Upstream PR
 **#856** (remaining NVML entry points) was opened on 29 Dec 2026
 and has **not** landed. Gaps #730 and #729 remain open.
 
+## Status update (2 Jan 2027)
+
+Full upstream intake: everything merged upstream through **#869**
+(2 Jan 2027), plus the then-open **#868** and **#870**, is now in
+this fork, and the version is **0.2.4** (#862). Landed: the NVML
+completion (#856, #857); CUDA 13.3–13.5 library entry points
+(#866's code payload); AMD sine/cosine as the card computes them
+and NVSwitch NVLink counters (#863); the AMD worker-pool lost
+wake-up that could hang a launch (#859); cuBLAS T4 FP16 attention
+products (#865) and compute-capability 12.0 TF32 ties-to-even
+(#869); cuFFT short transforms reporting no work area (#868);
+programmatic graph edges and moved child graphs (#861); the
+sass_tier time limit (#864) and two CI test fixes (#870). Local
+verification at landing: every production library target builds;
+targeted ctest **30 passed, 1 self-skipped, 0 failed** of 31,
+including `lint_ci_profile`, `lint_ci_reservation` and
+`lint_version_matrix`. Not landed: **#858** and the version-matrix
+range text of #866 (workflow file plus its lockstep lint/docs —
+the fork still declares CUDA 12.4 to 13.2, and its lint passes on
+that basis) and **#867** (an upstream draft in merge conflict).
+Gap **#730** remains open — MFMA/WMMA accumulation is still
+unmeasured on every AMD profile and no donor data exists. Gap
+**#729** remains open but is narrowed by #863: `v_sin_f32` and
+`v_cos_f32` are now card-modelled on the measured targets; the
+low bits of rcp/rsq/sqrt/exp/log are still the host's. Hosted CI
+state at this head is not yet recorded (it was red at `c45ac7a`
+for nightly jobs; see the 30 Dec 2026 update).
+
 # PantheonSim
 
 [![CI](https://github.com/pantheongpu/pantheonsim/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/pantheongpu/pantheonsim/actions/workflows/ci.yml?query=branch%3Amain)
