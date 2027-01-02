@@ -107,7 +107,7 @@ void parse_numerics(const Value& doc, DeviceProfile& p, const std::string& origi
         key != "tensor_sum_published" && key != "tensor_sum_fp8" && key != "tensor_sum_fp8_chunk" && key != "tensor_sum_fp8_grid" &&
         key != "tensor_sum_fp8_out_bits" && key != "tensor_sum_wgmma_fp8" && key != "tensor_sum_wgmma_fp8_chunk" &&
         key != "tensor_sum_wgmma_fp8_grid" && key != "tensor_sum_wgmma_fp8_out_bits" && key != "tensor_sum_wgmma" &&
-        key != "tensor_sum_tcgen05" && key != "tensor_sum_m8n8k4" && key != "tensor_sum_sparse" && key != "tensor_int_sat_blocks" && key != "cublas_splitk" && key != "cublas_recorded" && key != "cublas_tf32_min_mnk" &&
+        key != "tensor_sum_tcgen05" && key != "tensor_sum_m8n8k4" && key != "tensor_sum_sparse" && key != "tensor_int_sat_blocks" && key != "cublas_splitk" && key != "cublas_recorded" && key != "cublas_tf32_min_mnk" && key != "cublas_tf32_ties" &&
         key != "cudnn_rope_alone" && key != "cublaslt_outer_vector_align" && key != "cublaslt_hopper_scale_n_any" && key != "cublaslt_outer_vector_refused" && key != "cublaslt_fp8_out_align")
       fail(origin, "numerics: unknown key '" + key + "'");
   }
@@ -231,6 +231,11 @@ void parse_numerics(const Value& doc, DeviceProfile& p, const std::string& origi
     const int64_t v = get_int(n, "cublas_tf32_min_mnk", origin);
     if (v < 1 || v > (int64_t(1) << 40)) fail(origin, "numerics.cublas_tf32_min_mnk must be between 1 and 2^40");
     p.numerics.cublas_tf32_min_mnk = v;
+  }
+  if (n.map.count("cublas_tf32_ties")) {
+    const std::string name = get_str(n, "cublas_tf32_ties", origin);
+    if (name != "away" && name != "even") fail(origin, "numerics.cublas_tf32_ties must be away or even, got: " + name);
+    p.numerics.cublas_tf32_ties_even = name == "even";
   }
   if (n.map.count("cudnn_rope_alone")) p.numerics.cudnn_rope_alone = get_bool(n, "cudnn_rope_alone", origin);
   if (n.map.count("cublaslt_outer_vector_align")) p.numerics.cublaslt_outer_vector_align = get_bool(n, "cublaslt_outer_vector_align", origin);
@@ -547,6 +552,59 @@ DeviceProfile DeviceProfile::from_yaml(const std::string& src, const std::string
       p.telemetry.nvlink_version = version;
       p.telemetry.nvlink_count = links;
     }
+  }
+
+  // Optional: facts only NVML reports (NvmlClass says where they come from).
+  if (auto it = doc.map.find("nvml"); it != doc.map.end()) {
+    if (it->second.kind != Value::Kind::Map) fail(origin, "'nvml' must be a map");
+    const Value& n = it->second;
+    p.nvml.recorded = true;
+    p.nvml.brand = get_str_opt(n, "brand");
+    if (!p.nvml.brand.empty() && p.nvml.brand != "geforce" && p.nvml.brand != "nvidia")
+      fail(origin, "nvml.brand must be geforce or nvidia, got: " + p.nvml.brand);
+    p.nvml.fans = static_cast<uint32_t>(opt_int(n, "fans", origin, 0));
+    p.nvml.nvlink_links = static_cast<uint32_t>(opt_int(n, "nvlink_links", origin, 0));
+    p.nvml.nvlink_version = static_cast<uint32_t>(opt_int(n, "nvlink_version", origin, 0));
+    p.nvml.c2c_links = static_cast<uint32_t>(opt_int(n, "c2c_links", origin, 0));
+    auto flag = [&](const char* key) {
+      auto f = n.map.find(key);
+      if (f == n.map.end()) return false;
+      if (f->second.kind != Value::Kind::Bool)
+        fail(origin, "nvml." + std::string(key) + " must be true/false");
+      return f->second.b;
+    };
+    p.nvml.mig = flag("mig");
+    p.nvml.nvenc = flag("nvenc");
+    p.nvml.nvdec = flag("nvdec");
+    auto ints = [&](const char* key) {
+      std::vector<uint32_t> out;
+      auto f = n.map.find(key);
+      if (f == n.map.end()) return out;
+      if (f->second.kind != Value::Kind::List) fail(origin, "nvml." + std::string(key) + " must be a list");
+      for (const Value& v : f->second.list) {
+        if (v.kind != Value::Kind::Int || v.i < 0)
+          fail(origin, "nvml." + std::string(key) + " must hold non-negative integers");
+        out.push_back(static_cast<uint32_t>(v.i));
+      }
+      return out;
+    };
+    p.nvml.low_memory_graphics_max_mhz = static_cast<uint32_t>(opt_int(n, "low_memory_graphics_max_mhz", origin, 0));
+    p.nvml.memory_clocks_mhz = ints("memory_clocks_mhz");
+    p.nvml.pstates = ints("pstates");
+    p.nvml.graphics_step_tenths_mhz = static_cast<uint32_t>(opt_int(n, "graphics_step_tenths_mhz", origin, 0));
+    p.nvml.graphics_list_floor_mhz = static_cast<uint32_t>(opt_int(n, "graphics_list_floor_mhz", origin, 0));
+    p.nvml.graphics_floor_mhz = static_cast<uint32_t>(opt_int(n, "graphics_floor_mhz", origin, 0));
+    p.nvml.gpc_offset_min_mhz = static_cast<int32_t>(opt_int(n, "gpc_offset_min_mhz", origin, 0));
+    p.nvml.gpc_offset_max_mhz = static_cast<int32_t>(opt_int(n, "gpc_offset_max_mhz", origin, 0));
+    p.nvml.mem_offset_min_mhz = static_cast<int32_t>(opt_int(n, "mem_offset_min_mhz", origin, 0));
+    p.nvml.mem_offset_max_mhz = static_cast<int32_t>(opt_int(n, "mem_offset_max_mhz", origin, 0));
+    p.nvml.fan_min_percent = static_cast<uint32_t>(opt_int(n, "fan_min_percent", origin, 0));
+    p.nvml.fan_max_percent = static_cast<uint32_t>(opt_int(n, "fan_max_percent", origin, 0));
+    p.nvml.video_clock_floor_mhz = static_cast<uint32_t>(opt_int(n, "video_clock_floor_mhz", origin, 0));
+    p.nvml.video_clock_max_mhz = static_cast<uint32_t>(opt_int(n, "video_clock_max_mhz", origin, 0));
+    p.nvml.inforom_oem = get_str_opt(n, "inforom_oem");
+    p.nvml.inforom_image = get_str_opt(n, "inforom_image");
+    p.nvml.idle_graphics_max_mhz = static_cast<uint32_t>(opt_int(n, "idle_graphics_max_mhz", origin, 0));
   }
 
   if (auto it = doc.map.find("features"); it != doc.map.end()) {

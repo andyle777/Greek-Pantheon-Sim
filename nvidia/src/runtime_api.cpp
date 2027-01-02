@@ -7779,6 +7779,19 @@ extern "C" __attribute__((visibility("default"))) long long vgpu_cublas_tf32_min
   return v;
 }
 
+// Does the profile's cuBLAS round a TF32 tie to even (numerics.cublas_tf32_ties; away from zero when the key is absent)? 1 or 0.
+extern "C" __attribute__((visibility("default"))) int vgpu_cublas_tf32_ties_even_v1(int device) {
+  int v = 0;
+  State& s = st();
+  std::lock_guard<std::recursive_mutex> lock(s.mu);
+  try {
+    ensure_init(s);
+    v = s.rt->device(device).profile().numerics.cublas_tf32_ties_even ? 1 : 0;
+  } catch (const std::exception&) {
+  }
+  return v;
+}
+
 // Does the profile's cuDNN have an engine for a rotary embedding alone in its graph (numerics.cudnn_rope_alone; false when the key is absent)? 1 or 0.
 extern "C" __attribute__((visibility("default"))) int vgpu_cudnn_rope_alone_v1(int device) {
   int v = 0;
@@ -10457,7 +10470,22 @@ cudaError_t fill_memset_work(RecordedLaunch* w, const cudaMemsetParams* p) {
 // in the original graph, because the executable graph's own nodes are not
 // handles a program ever sees; the copy sits at the same position, which is what
 // makes the correspondence well defined.
+// A node of a child graph, at any depth, has its twin at the same position inside the executable graph's
+// copy of that child. XLA moves child graphs into a graph and updates their nodes by their own handles.
+GraphNodeRec* nested_twin(const GraphRec& graph, GraphRec& exec, const GraphNodeRec* original) {
+  for (size_t i = 0; i < graph.nodes.size() && i < exec.nodes.size(); ++i) {
+    if (graph.nodes[i].get() == original) return exec.nodes[i].get();
+    if (graph.nodes[i]->child && exec.nodes[i]->child)
+      if (GraphNodeRec* t = nested_twin(*graph.nodes[i]->child, *exec.nodes[i]->child, original)) return t;
+  }
+  return nullptr;
+}
+
 GraphNodeRec* exec_twin(GraphRec& exec, const GraphNodeRec* original) {  // holds g_graph_mu
+  for (const auto& [handle, source] : g_exec_source)
+    if (const auto e = g_graph_execs.find(handle); e != g_graph_execs.end() && e->second.get() == &exec)
+      if (const auto g = g_graphs.find(source); g != g_graphs.end())
+        if (GraphNodeRec* t = nested_twin(*g->second, exec, original)) return t;
   for (const auto& [handle, g] : g_graphs) {
     if (!g->holds(original)) continue;
     for (size_t i = 0; i < g->nodes.size(); ++i) {
@@ -10697,6 +10725,13 @@ static cudaError_t add_child_graph_node(cudaGraphNode_t* pNode, cudaGraph_t grap
   n->child = g->children.back().get();
   *pNode = reinterpret_cast<cudaGraphNode_t>(n);
   return cudaSuccess;
+}
+
+// For libcuda: cuGraphAddNode's child graph with CU_GRAPH_CHILD_GRAPH_OWNERSHIP_MOVE. Returns a cudaError_t.
+extern "C" __attribute__((visibility("default"))) int vgpu_graph_add_moved_child_v1(
+    void** node, void* graph, const void* const* deps, size_t num_deps, void* child) {
+  return add_child_graph_node(reinterpret_cast<cudaGraphNode_t*>(node), static_cast<cudaGraph_t>(graph),
+                              reinterpret_cast<const cudaGraphNode_t*>(const_cast<void**>(deps)), num_deps, static_cast<cudaGraph_t>(child), true);
 }
 
 static cudaError_t cudaGraphAddChildGraphNode_traced(cudaGraphNode_t* pNode, cudaGraph_t graph, const cudaGraphNode_t* deps, size_t numDeps, cudaGraph_t childGraph) {

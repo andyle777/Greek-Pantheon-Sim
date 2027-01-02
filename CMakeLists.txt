@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(pantheonsim VERSION 0.2.3 LANGUAGES C CXX)
+project(pantheonsim VERSION 0.2.4 LANGUAGES C CXX)
 
 # The simulator's AMD code uses the compiler's _Float16 (binary16) type. GCC has it on x86-64 from version 12 (GCC 11 stops with
 # "'_Float16' was not declared in this scope"), clang from version 15 on x86 (clang 14: "_Float16 is not supported on this target").
@@ -270,7 +270,7 @@ add_library(vgpu STATIC
   amd/src/rdna2_trans.cpp
   amd/src/rdna2_exp.cpp
   amd/src/rdna2_log.cpp
-  amd/src/rdna2_cos.cpp
+  amd/src/rdna2_sincos.cpp
   amd/src/gcn_tier_ds.cpp
   amd/src/gcn_blocks.cpp
   amd/src/gcn_matrix_kernels.cpp
@@ -647,7 +647,7 @@ if(CUDA_ABI_INCLUDE)
   # soname and resolves entries by name, so the real nvidia-smi binary reports
   # VirtualGPU's devices when the shim directory is on LD_LIBRARY_PATH.
   # ---------------------------------------------------------------------------
-  add_library(vgpunvml SHARED nvidia/src/nvml_api.cpp)
+  add_library(vgpunvml SHARED nvidia/src/nvml_api.cpp nvidia/src/newer_cuda/nvml.cpp)
   target_link_libraries(vgpunvml PRIVATE vgpu)
   target_include_directories(vgpunvml PRIVATE ${CUDA_ABI_INCLUDE})
   set_target_properties(vgpunvml PROPERTIES OUTPUT_NAME nvidia-ml SOVERSION 1)
@@ -750,7 +750,7 @@ if(CUDA_ABI_INCLUDE)
   execute_process(COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_dconv_inc}.tmp" "${_dconv_inc}")
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
                "${CMAKE_SOURCE_DIR}/scripts/gen_cupti_driver_conv.py")
-  add_library(vgpucupti SHARED nvidia/src/cupti_api.cpp)
+  add_library(vgpucupti SHARED nvidia/src/cupti_api.cpp nvidia/src/newer_cuda/cupti.cpp)
   # Against the runtime shim rather than the static core, deliberately. The
   # profiling switch and its event queue are process-global state: linking the
   # static library here would give this library its own copy, so CUPTI would
@@ -827,6 +827,10 @@ if(CUDA_ABI_INCLUDE)
     set(_extra_src "")
     if(EXISTS "${CMAKE_SOURCE_DIR}/nvidia/src/generated/${_lower}_stubs.cpp")
       set(_extra_src "nvidia/src/generated/${_lower}_stubs.cpp")
+    endif()
+    # Entry points new in CUDA 13.3 to 13.5 that refuse (nvidia/docs/newer-cuda.md).
+    if(EXISTS "${CMAKE_SOURCE_DIR}/nvidia/src/newer_cuda/${_lower}.cpp")
+      list(APPEND _extra_src "nvidia/src/newer_cuda/${_lower}.cpp")
     endif()
     add_library(vgpu${_lower} SHARED nvidia/src/${_src}.cpp ${_extra_src})
     if(_lower STREQUAL "nvrtc")
@@ -2039,10 +2043,10 @@ vgpu_unit_test(test_amd_gcn_math amd/tests/unit/test_gcn_math.cpp)
 # v_rcp_f32, v_rsq_f32 and v_sqrt_f32 of gfx1030 against an RX 6800's hashes of all 2^32 operands (amd/src/rdna2_trans.cpp).
 vgpu_unit_test(test_amd_rdna2_trans amd/tests/unit/test_rdna2_trans.cpp)
 target_compile_definitions(test_amd_rdna2_trans PRIVATE VGPU_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
-# v_rcp_f32, v_rsq_f32, v_sqrt_f32, v_exp_f32 and v_log_f32 of gfx950 against an MI350X's hashes of all 2^32 operands (tools/numerics/amd/gfx950.hashes.txt).
+# v_rcp_f32, v_rsq_f32, v_sqrt_f32, v_exp_f32, v_log_f32, v_sin_f32 and v_cos_f32 of gfx950 against an MI350X's hashes of all 2^32 operands (tools/numerics/amd/gfx950.hashes.txt).
 vgpu_unit_test(test_amd_gfx950_trans amd/tests/unit/test_gfx950_trans.cpp)
 target_compile_definitions(test_amd_gfx950_trans PRIVATE VGPU_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
-# v_log_f32 and the tiny-angle v_sin_f32 of gfx1030 against an RX 6800's hash of every binade of both signs (amd/tests/data/gfx1030.trans-binade-hashes.txt).
+# v_log_f32, v_sin_f32 and v_cos_f32 of gfx1030 against an RX 6800's hash of every binade of both signs (amd/tests/data/gfx1030.trans-binade-hashes.txt).
 vgpu_unit_test(test_amd_rdna2_trans_binades amd/tests/unit/test_rdna2_trans_binades.cpp)
 target_compile_definitions(test_amd_rdna2_trans_binades PRIVATE VGPU_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 # The same one-instruction kernels on every AMD target and the same edge-case operands: where the targets differ, which side is the
@@ -2145,6 +2149,10 @@ vgpu_unit_test(test_amd_gcn_narrow amd/tests/unit/test_gcn_narrow.cpp)
 target_compile_definitions(test_amd_gcn_narrow PRIVATE VGPU_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 
 vgpu_unit_test(test_amd_gcn_lds amd/tests/unit/test_gcn_lds.cpp)
+
+# A pool worker about to sleep does not miss the task it is handed (the launch used to wait for ever).
+vgpu_unit_test(test_amd_gcn_pool_wakeup amd/tests/unit/test_gcn_pool_wakeup.cpp)
+set_tests_properties(test_amd_gcn_pool_wakeup PROPERTIES TIMEOUT 120)
 # A dispatch whose host threads the host refuses to start still finishes (it used to die in std::terminate).
 vgpu_unit_test(test_amd_gcn_thread_refused amd/tests/unit/test_gcn_thread_refused.cpp)
 target_compile_definitions(test_amd_gcn_thread_refused PRIVATE VGPU_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -3070,6 +3078,28 @@ set_tests_properties(mig PROPERTIES DEPENDS vgpu_cli
   ENVIRONMENT "VGPU_BUILD_DIR=${CMAKE_BINARY_DIR}" TIMEOUT 300)
 add_test(NAME nvml_api COMMAND ${CMAKE_SOURCE_DIR}/nvidia/tests/e2e/run_nvml_api.sh)
 set_tests_properties(nvml_api PROPERTIES ENVIRONMENT "VGPU_BUILD_DIR=${CMAKE_BINARY_DIR}" TIMEOUT 120)
+# The rest of NVML (nvml.h in full): one test per category, each run once per
+# profile named, all through run_nvml_category.sh. Coverage and the card-derived
+# return-code matrix are their own scripts. See nvidia/docs/nvml.md.
+add_test(NAME nvml_coverage COMMAND ${CMAKE_SOURCE_DIR}/nvidia/tests/e2e/run_nvml_coverage.sh)
+set_tests_properties(nvml_coverage PROPERTIES
+  ENVIRONMENT "VGPU_BUILD_DIR=${CMAKE_BINARY_DIR};VGPU_NVML_INCLUDE=${CUDA_ABI_INCLUDE}" TIMEOUT 120)
+add_test(NAME nvml_matrix COMMAND ${CMAKE_SOURCE_DIR}/nvidia/tests/e2e/run_nvml_matrix.sh)
+set_tests_properties(nvml_matrix PROPERTIES
+  ENVIRONMENT "VGPU_BUILD_DIR=${CMAKE_BINARY_DIR};VGPU_NVML_INCLUDE=${CUDA_ABI_INCLUDE}" TIMEOUT 300)
+foreach(_nvml_cat "device;nvidia/rtx3060;nvidia/t4;nvidia/h100"
+                  "ras;nvidia/t4;nvidia/h100;nvidia/rtx3060"
+                  "link;nvidia/h100;nvidia/gh200-480gb;nvidia/rtx3060"
+                  "setters;nvidia/t4;nvidia/rtx3060;nvidia/a100"
+                  "mig;nvidia/a100;nvidia/rtx3060"
+                  "vgpu;nvidia/t4;nvidia/rtx3060")
+  list(GET _nvml_cat 0 _name)
+  list(REMOVE_AT _nvml_cat 0)
+  add_test(NAME nvml_${_name}
+    COMMAND ${CMAKE_SOURCE_DIR}/nvidia/tests/e2e/run_nvml_category.sh ${_name} ${_nvml_cat})
+  set_tests_properties(nvml_${_name} PROPERTIES
+    ENVIRONMENT "VGPU_BUILD_DIR=${CMAKE_BINARY_DIR}" TIMEOUT 300)
+endforeach()
 # NVML and nvidia-smi as health and diagnostic tools use them: ECC counts,
 # retired pages, remapped rows, clock-event reasons, PCIe replays, NVLink and
 # accounting, per card, with errors injected by `vgpu fault`.
@@ -3351,9 +3381,18 @@ if(TARGET vgpucuda AND TARGET vgpucudart AND TARGET vgpunvjitlink AND TARGET vgp
   if(TARGET vgpucublaslt)
     target_link_libraries(test_newer_cuda_exports PRIVATE -Wl,--no-as-needed vgpucublaslt)
   endif()
+  foreach(_lib cusolver cusparse cupti nvml)
+    if(TARGET vgpu${_lib})
+      string(TOUPPER ${_lib} _upper)
+      target_link_libraries(test_newer_cuda_exports PRIVATE -Wl,--no-as-needed vgpu${_lib})
+      target_compile_definitions(test_newer_cuda_exports PRIVATE VGPU_TEST_${_upper})
+    endif()
+  endforeach()
   add_test(NAME test_newer_cuda_exports COMMAND test_newer_cuda_exports)
+  # Its own telemetry file: NVML reads a running program's snapshot before VGPU_GPU, and another test's AMD-only one reads as
+  # "driver not loaded".
   set_tests_properties(test_newer_cuda_exports PROPERTIES
-    ENVIRONMENT "VGPU_GPU=nvidia/rtx3060;VGPU_QUIET=1;ASAN_OPTIONS=detect_leaks=1:detect_odr_violation=0")
+    ENVIRONMENT "VGPU_GPU=nvidia/rtx3060;VGPU_QUIET=1;VGPU_TELEMETRY_PATH=${CMAKE_BINARY_DIR}/telemetry-newer-cuda;ASAN_OPTIONS=detect_leaks=1:detect_odr_violation=0")
 endif()
 # The structures the driver shim declares for itself are cuda.h's (compile-time checks only).
 if(TARGET vgpucuda AND CUDA_ABI_INCLUDE)
@@ -3701,6 +3740,14 @@ if(TARGET vgpucublas)
            COMMAND ${CMAKE_SOURCE_DIR}/nvidia/tests/e2e/run_lib_check.sh blas_tf32_rounding cublas cublasLt)
   set_tests_properties(e2e_blas_tf32_override PROPERTIES
     ENVIRONMENT "VGPU_BUILD_DIR=${CMAKE_BINARY_DIR};NVIDIA_TF32_OVERRIDE=0"
+    SKIP_REGULAR_EXPRESSION "^SKIP:"
+    TIMEOUT 300)
+
+  # ... and on a compute capability 12.0 card, which rounds a TF32 tie to even (numerics.cublas_tf32_ties, issue #860).
+  add_test(NAME e2e_blas_tf32_ties_even
+           COMMAND ${CMAKE_SOURCE_DIR}/nvidia/tests/e2e/run_lib_check.sh blas_tf32_rounding cublas cublasLt)
+  set_tests_properties(e2e_blas_tf32_ties_even PROPERTIES
+    ENVIRONMENT "VGPU_BUILD_DIR=${CMAKE_BINARY_DIR};VGPU_E2E_GPU=nvidia/rtx-pro-6000-server"
     SKIP_REGULAR_EXPRESSION "^SKIP:"
     TIMEOUT 300)
 
@@ -5807,7 +5854,8 @@ if(TARGET vgpucublas)
     DEPENDS vgpucublas
     ENVIRONMENT "VGPU_BUILD_DIR=${CMAKE_BINARY_DIR}"
     SKIP_REGULAR_EXPRESSION "^SKIP:"
-    TIMEOUT 3600)
+    # Every NVIDIA card in turn: on GitHub's hosted runner an hour ran out with a few cards left (PR 868's run).
+    TIMEOUT 5400)
   # The drift detection of the comparison with the card's reply (run_ollama.sh's card_check), against a fake
   # server: no Ollama or GPU needed, so it runs in every job.
   find_program(VGPU_PYTHON NAMES python3 python)
